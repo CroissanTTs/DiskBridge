@@ -209,6 +209,7 @@ void account(Expectations& expected,const Batch& b){
 void validate(Media& media,const Expectations& expected) {
     constexpr U64 chunk=1024*1024;
     Bytes scratch(chunk);
+    std::array<Digest,chunk/pageBytes> actual;
     for(auto it=expected.ranges.begin();it!=expected.ranges.end();){
         auto start=it->first,end=it->second.end();
         auto next=std::next(it);
@@ -223,9 +224,10 @@ void validate(Media& media,const Expectations& expected) {
                 if(pos==loaded){
                     U64 n=std::min(chunk,end-pos);
                     media.readFile(pos,Out(scratch).first(n),end);
+                    digestPages(View(scratch).first(n),std::span(actual).first(n/pageBytes));
                     loaded+=n;
                 }
-                check(digest(slice(scratch,(pos-start)%chunk,pageBytes))==hash,
+                check(actual[((pos-start)%chunk)/pageBytes]==hash,
                       EIO,"committed data changed, preserve evidence");
                 pos+=pageBytes;
             }

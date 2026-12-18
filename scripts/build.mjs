@@ -1,10 +1,12 @@
 import { build } from 'esbuild'
+import { Resvg } from '@resvg/resvg-js'
 import { targets } from './runtime.mjs'
 import { readFile, writeFile, mkdir, copyFile } from 'node:fs/promises'
 import { resolve, join } from 'node:path'
 const target = resolve('build/app')
 await mkdir(target, { recursive: true })
 const pkg = JSON.parse(await readFile('package.json', 'utf8'))
+const trayIcon = new Resvg(await readFile('assets/status.svg')).render().asPng().toString('base64')
 const flags = {
   bundle: true,
   charset: 'utf8',
@@ -12,6 +14,7 @@ const flags = {
   logLevel: 'warning',
   minify: true,
   define: {
+    __TRAY_ICON__: JSON.stringify(trayIcon),
     __RESTIC_MAC__: JSON.stringify(targets[0].restic),
     __RESTIC_WIN__: JSON.stringify(targets[1].restic),
     'process.env.NODE_ENV': '"production"',

@@ -1,0 +1,239 @@
+{
+  "version": "0.3.0",
+  "build": 36,
+  "blockBytes": 4194304,
+  "pairs": [
+    {
+      "bytes": 1073741824,
+      "remount": false,
+      "sameInitial": true,
+      "NTFS": [
+        {
+          "writeSeconds": 0.860199917,
+          "readSeconds": 0.339602542,
+          "submitMs": 839.99025,
+          "fsyncMs": 19.118625,
+          "fullSyncAndCloseMs": 1.091042
+        },
+        {
+          "writeSeconds": 0.858226375,
+          "readSeconds": 0.339539541,
+          "submitMs": 835.64325,
+          "fsyncMs": 21.505792,
+          "fullSyncAndCloseMs": 1.077333
+        },
+        {
+          "writeSeconds": 0.8651045,
+          "readSeconds": 0.339523416,
+          "submitMs": 845.702125,
+          "fsyncMs": 18.271292,
+          "fullSyncAndCloseMs": 1.131083
+        },
+        {
+          "writeSeconds": 0.8726295,
+          "readSeconds": 0.339586917,
+          "submitMs": 853.563916,
+          "fsyncMs": 17.904417,
+          "fullSyncAndCloseMs": 1.161167
+        }
+      ],
+      "APFS": [
+        {
+          "writeSeconds": 0.953870584,
+          "readSeconds": 0.3634355,
+          "submitMs": 949.268167,
+          "fsyncMs": 0.009917,
+          "fullSyncAndCloseMs": 4.5925
+        },
+        {
+          "writeSeconds": 0.936150708,
+          "readSeconds": 0.363954042,
+          "submitMs": 932.885792,
+          "fsyncMs": 0.035541,
+          "fullSyncAndCloseMs": 3.229375
+        },
+        {
+          "writeSeconds": 0.800994167,
+          "readSeconds": 0.361234292,
+          "submitMs": 797.532375,
+          "fsyncMs": 0.009375,
+          "fullSyncAndCloseMs": 3.452417
+        },
+        {
+          "writeSeconds": 0.757383917,
+          "readSeconds": 0.363110583,
+          "submitMs": 753.850625,
+          "fsyncMs": 0.011333,
+          "fullSyncAndCloseMs": 3.521959
+        }
+      ]
+    },
+    {
+      "bytes": 1073741824,
+      "remount": true,
+      "sameInitial": false,
+      "NTFS": [
+        {
+          "writeSeconds": 0.8491215,
+          "readSeconds": 0.351477167
+        },
+        {
+          "writeSeconds": 0.841953625,
+          "readSeconds": 0.349662167
+        },
+        {
+          "writeSeconds": 0.853387875,
+          "readSeconds": 0.350318625
+        },
+        {
+          "writeSeconds": 0.798701583,
+          "readSeconds": 0.349017167
+        }
+      ],
+      "APFS": [
+        {
+          "writeSeconds": 0.919585208,
+          "readSeconds": 0.364659
+        },
+        {
+          "writeSeconds": 0.975382125,
+          "readSeconds": 0.363870875
+        },
+        {
+          "writeSeconds": 0.945573084,
+          "readSeconds": 0.364174208
+        },
+        {
+          "writeSeconds": 0.971174708,
+          "readSeconds": 0.365334333
+        }
+      ]
+    },
+    {
+      "bytes": 33554432,
+      "remount": false,
+      "sameInitial": true,
+      "NTFS": [
+        {
+          "writeSeconds": 0.0630245,
+          "readSeconds": 0.018038292,
+          "submitMs": 46.122125,
+          "fsyncMs": 15.742916,
+          "fullSyncAndCloseMs": 1.159459
+        },
+        {
+          "writeSeconds": 0.062574917,
+          "readSeconds": 0.021811542,
+          "submitMs": 47.544833,
+          "fsyncMs": 13.732542,
+          "fullSyncAndCloseMs": 1.297542
+        },
+        {
+          "writeSeconds": 0.059135375,
+          "readSeconds": 0.020869167,
+          "submitMs": 44.067541,
+          "fsyncMs": 13.86625,
+          "fullSyncAndCloseMs": 1.201584
+        },
+        {
+          "writeSeconds": 0.064415833,
+          "readSeconds": 0.022125041,
+          "submitMs": 47.523333,
+          "fsyncMs": 12.763792,
+          "fullSyncAndCloseMs": 4.128708
+        },
+        {
+          "writeSeconds": 0.063271792,
+          "readSeconds": 0.022809709,
+          "submitMs": 48.337,
+          "fsyncMs": 13.701417,
+          "fullSyncAndCloseMs": 1.233375
+        },
+        {
+          "writeSeconds": 0.057454917,
+          "readSeconds": 0.019308459,
+          "submitMs": 43.717292,
+          "fsyncMs": 12.481458,
+          "fullSyncAndCloseMs": 1.256167
+        }
+      ],
+      "APFS": [
+        {
+          "writeSeconds": 0.038151834,
+          "readSeconds": 0.012446708,
+          "submitMs": 30.945917,
+          "fsyncMs": 0.020208,
+          "fullSyncAndCloseMs": 7.185709
+        },
+        {
+          "writeSeconds": 0.031517291,
+          "readSeconds": 0.012409208,
+          "submitMs": 27.601,
+          "fsyncMs": 0.020125,
+          "fullSyncAndCloseMs": 3.896166
+        },
+        {
+          "writeSeconds": 0.03422275,
+          "readSeconds": 0.012466041,
+          "submitMs": 29.427083,
+          "fsyncMs": 0.025042,
+          "fullSyncAndCloseMs": 4.770625
+        },
+        {
+          "writeSeconds": 0.035964833,
+          "readSeconds": 0.012505375,
+          "submitMs": 29.930042,
+          "fsyncMs": 0.013916,
+          "fullSyncAndCloseMs": 6.020875
+        },
+        {
+          "writeSeconds": 0.033137458,
+          "readSeconds": 0.012442916,
+          "submitMs": 28.707792,
+          "fsyncMs": 0.017083,
+          "fullSyncAndCloseMs": 4.412583
+        },
+        {
+          "writeSeconds": 0.028574167,
+          "readSeconds": 0.012504375,
+          "submitMs": 22.790333,
+          "fsyncMs": 0.009667,
+          "fullSyncAndCloseMs": 5.774167
+        }
+      ]
+    },
+    {
+      "bytes": 33554432,
+      "remount": true,
+      "sameInitial": true,
+      "NTFS": [
+        {
+          "writeSeconds": 0.059917,
+          "readSeconds": 0.020786208
+        },
+        {
+          "writeSeconds": 0.050823958,
+          "readSeconds": 0.021506458
+        },
+        {
+          "writeSeconds": 0.055768625,
+          "readSeconds": 0.019913875
+        }
+      ],
+      "APFS": [
+        {
+          "writeSeconds": 0.032081292,
+          "readSeconds": 0.012569417
+        },
+        {
+          "writeSeconds": 0.03005275,
+          "readSeconds": 0.012426584
+        },
+        {
+          "writeSeconds": 0.030336417,
+          "readSeconds": 0.012454292
+        }
+      ]
+    }
+  ]
+}

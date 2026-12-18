@@ -119,9 +119,9 @@ import AppKit
             do{
                 if let message=try await operation(){dialog("盘桥",message)}
             }catch Companion.Failure.missing {
-                dialog("文件保护是可选工具","将同版本的 DiskBridgeTools.app 放到盘桥所在的文件夹，即可从这里打开。直接使用 Finder 读写无需安装此工具。")
+                dialog("未找到主界面","请将同一构建版本的 DiskBridgeTools.app 放到 DiskBridge.app 旁，再点击“打开菜单”。Finder 读写功能仍可独立使用。")
             }catch Companion.Failure.untrusted {
-                dialog("未打开文件保护工具","请确认两个应用的版本和签名相符，且文件完整。")
+                dialog("未打开主界面","请确认两个应用的构建版本和签名相符，且文件完整。")
             }catch{
                 let detail=(error as NSError).code==Int(ESTALE)
                     ? "硬盘或挂载状态已变化，请重新选择。"
@@ -132,6 +132,28 @@ import AppKit
             refresh()
         }
     }
+    func applicationShouldHandleReopen(_ sender:NSApplication,hasVisibleWindows flag:Bool)->Bool{
+        openMainWindow()
+        return false
+    }
+    private func openMainWindow(){
+        run{
+            let app=try Companion.verified()
+            try await MainActor.run{
+                try requireValid(FileManager.default.fileExists(atPath:app.path),ENOENT)
+            }
+            try await Self.showTools(at:app)
+            return nil
+        }
+    }
+    private static func showTools(at url:URL) async throws {
+        let options=NSWorkspace.OpenConfiguration()
+        options.activates=true
+        options.createsNewApplicationInstance=false
+        let running=try await NSWorkspace.shared.openApplication(at:url,configuration:options)
+        if running.isHidden {running.unhide()}
+        running.activate(options:[.activateAllWindows])
+    }
     @objc private func performAction(_ sender:NSMenuItem){
         guard !working,let action=sender.representedObject as? MenuAction else{return}
         switch action{
@@ -141,15 +163,7 @@ import AppKit
             if let url=URL(string:"x-apple.systempreferences:com.apple.ExtensionsPreferences?extensionPointIdentifier=com.apple.fskit.fsmodule"){
                 NSWorkspace.shared.open(url)
             }
-        case .tools:
-            run{
-                let app=try Companion.verified()
-                try await MainActor.run{
-                    try requireValid(FileManager.default.fileExists(atPath:app.path),ENOENT)
-                }
-                _ = try await NSWorkspace.shared.openApplication(at:app,configuration:.init())
-                return nil
-            }
+        case .tools:openMainWindow()
         case let .open(v):
             run {
                 let current=try Catalog.refresh(v)

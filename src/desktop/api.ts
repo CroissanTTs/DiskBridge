@@ -25,6 +25,7 @@ declare global {
     bridge: Bridge
   }
   const __VERSION__: string
+  const __TRAY_ICON__: string
   const __RESTIC_MAC__: string
   const __RESTIC_WIN__: string
 }

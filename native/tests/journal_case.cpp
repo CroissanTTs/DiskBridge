@@ -73,7 +73,10 @@ void rotate(Image& image) {
     Home home;
     Interrupt disk(image);
     U64 file=0;
-    Bytes payload(12*65536,71);
+    constexpr U64 block=1024*1024;
+    // Distinct pages make a stale digest or a reordered batch observable.
+    Bytes payload(2*block+17*pageBytes,71);
+    for(U64 i=0;i<payload.size();i+=pageBytes)put64(payload,i,i/pageBytes);
     {
         Ledger log(home.folder,disk);
         log.recover();
@@ -87,12 +90,17 @@ void rotate(Image& image) {
         v.sync();
         // Middle overwrite splits a receipt. Damage to either half must
         // block replacing the active recovery state.
-        for(U64 offset:{0,10*65536}) {
+        // Probe both sides of the 1 MiB validation boundaries and the
+        // last byte of a partial batch. A rejected checkpoint must be retryable.
+        for(U64 offset:std::array<U64,7>{0,10*65536,block-1,block,
+                                         2*block-1,2*block,payload.size()-1}) {
             auto marker=translate(v.fs().g,m,offset).physical;
-            CHECK(disk.get(marker,1)==Bytes{71});
-            disk.write(marker,Bytes{33});
+            auto saved=disk.get(marker,1);
+            CHECK(saved[0]==payload[offset]);
+            disk.write(marker,Bytes{uint8_t(saved[0]^1)});
             REJECT(EIO,log.checkpoint());
-            disk.write(marker,Bytes{71});
+            CHECK(log.hasHistory());
+            disk.write(marker,saved);
         }
         log.checkpoint();
         CHECK(log.hasHistory());
@@ -113,7 +121,7 @@ void rotate(Image& image) {
         auto status=log.recover();
         CHECK(status.adoptDirty && status.rolledBack);
         Writer v(disk,log);v.start();
-        CHECK(v.fs().get(v.fs().open(file).need(dataType))==payload);
+        CHECK(v.fs().get(v.fs().open(file).need(dataType),payload.size())==payload);
         v.finish();
         CHECK(!log.hasHistory());
     }
@@ -148,6 +156,6 @@ int main(int argc,char** argv){
         Ledger check(home.folder,disk);
         REJECT(EIO,check.recover());
         CHECK(snapshot==disk.diff);
-        std::cout<<"28 interruption points, torn writes, wrong MAC, checkpoint, damaged committed payload, clean restart OK\n";
+        std::cout<<"28 interruption points, torn writes, wrong MAC, checkpoint, 7 damage probes across 1 MiB boundaries, damaged committed payload, clean restart OK\n";
     }catch(const Fault& f){std::cerr<<f.what()<<" "<<f.number<<"\n";return 1;}
 }

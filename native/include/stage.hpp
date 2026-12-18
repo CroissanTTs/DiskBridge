@@ -17,6 +17,7 @@ struct Receipt {
 };
 using Receipts=std::vector<Receipt>;
 Digest digest(View bytes);
+void digestPages(View bytes,std::span<Digest> output);
 struct Released {U64 base; U64 length;};
 using Releases=std::vector<Released>;
 struct Witness {

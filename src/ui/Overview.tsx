@@ -215,7 +215,15 @@ export function DrivePanel({
           !warning && (
             <button
               className="btn small caution"
-              disabled={disabled || d.session.writing || !ui.site.module?.installed || !ui.site.module.enabled || !ui.site.module.locationMatches || !ui.site.module.groupAvailable || ui.site.module.otherNTFS}
+              disabled={
+                disabled ||
+                d.session.writing ||
+                !ui.site.module?.installed ||
+                !ui.site.module.enabled ||
+                !ui.site.module.locationMatches ||
+                !ui.site.module.groupAvailable ||
+                ui.site.module.otherNTFS
+              }
               onClick={() => action(d, 'write')}
             >
               下次接入允许写入
@@ -228,7 +236,7 @@ export function DrivePanel({
         )}
         {mac && d.format === 'NTFS' && !d.session && d.access !== 'rw' && (
           <button className="btn small" onClick={() => ui.go('settings')}>
-            配置 NTFS 驱动
+            {ui.site.module ? '配置 NTFS 驱动' : '了解 NTFS 权限'}
           </button>
         )}
         {apfs && d.access === 'ro' && d.allowWrite && !warning && (
@@ -333,9 +341,14 @@ export function Settings({ ui }: { ui: UI }) {
       )
   }
   const module = ui.site.module
-  const ready = module?.installed && module.enabled && module.locationMatches && module.groupAvailable && !module.otherNTFS
+  const ready =
+    module?.installed &&
+    module.enabled &&
+    module.locationMatches &&
+    module.groupAvailable &&
+    !module.otherNTFS
   const state = !module
-    ? '暂不可用'
+    ? '未连接扩展'
     : !module.installed
       ? '等待系统注册'
       : !module.locationMatches
@@ -377,75 +390,88 @@ export function Settings({ ui }: { ui: UI }) {
                 {state}
               </span>
             </div>
-            <p>
-              先安全推出硬盘，退出其他 NTFS 管理器。在“系统设置 → 通用 → 登录项与扩展 →
-              文件系统扩展”中只启用一种 NTFS 驱动。切换后重新连接测试盘。
-            </p>
-            <p>
-              首次接入默认只读。在设备总览选择“下次接入允许写入”，安全推出并重连。确认显示“盘桥
-              NTFS”和“可读写”后，即可在 Finder 直接操作。
-            </p>
-            <p>
-              仅限已备份的普通 NTFS 3.1 测试卷。发现卷未正常关闭、日志异常或不支持的布局时会限制写入。请用“安全推出”完成校验，意外中断后先在同一台 Mac 重新接入。
-            </p>
-            {!module && <p>此版本无法访问扩展。请核对系统版本，并使用已为本机签名的完整应用。</p>}
-            <div className="row">
-              <button
-                className="btn small"
-                onClick={() => ui.attempt(() => window.bridge.driver('extensions'))}
-              >
-                打开文件系统扩展
-                <ExternalLink size={14} />
-              </button>
-            </div>
-          </div>
-        )}
-            <div className="provider">
-              <div className="row">
-                <div className="tile teal">
-                  <HardDrive size={21} />
-                </div>
-                <div className="adapt">
-                  <h3>Windows 电脑上的 APFS</h3>
-                  <p>可选第三方驱动 · winapfs 0.8.0 · x64</p>
-                </div>
-                {!mac && (
-                  <span className={'status ' + (installed ? 'ok' : 'neutral')}>
-                    <i />
-                    {installed ? '检测到应用' : '默认位置未检测到'}
-                  </span>
-                )}
-              </div>
-              <p>
-                需要 WinFsp 和 winapfs 服务。安装包未签名。APFS 默认只读，实体盘写入仍是实验功能。仅在测试盘上通过托盘菜单开启 Allow writing to disks (experimental)，完成后请关闭。
-              </p>
-              <div className="row">
-                {installed && (
+            {!module ? (
+              <>
+                <p>
+                  GitHub 文件工具包不含 NTFS
+                  驱动。可以从已挂载的卷读取文件、核对内容，并将备份保存到其他可写位置。
+                </p>
+                <p>
+                  若设备总览显示只读，请将文件复制到可写卷后再编辑。Finder 写入需要单独配置的文件系统驱动。
+                </p>
+              </>
+            ) : (
+              <>
+                <p>
+                  先安全推出硬盘，退出其他 NTFS 管理器。在“系统设置 → 通用 → 登录项与扩展 →
+                  文件系统扩展”中只启用一种 NTFS 驱动。切换后重新连接测试盘。
+                </p>
+                <p>
+                  首次接入默认只读。在设备总览选择“下次接入允许写入”，安全推出并重连。确认显示“盘桥
+                  NTFS”和“可读写”后，即可在 Finder 直接操作。
+                </p>
+                <p>
+                  仅限已备份的普通 NTFS 3.1
+                  测试卷。发现卷未正常关闭、日志异常或不支持的布局时会限制写入。请用“安全推出”完成校验，意外中断后先在同一台
+                  Mac 重新接入。
+                </p>
+                <div className="row">
                   <button
                     className="btn small"
-                    onClick={() => ui.attempt(() => window.bridge.driver('installed'))}
+                    onClick={() => ui.attempt(() => window.bridge.driver('extensions'))}
                   >
-                    打开驱动管理器
+                    打开文件系统扩展
+                    <ExternalLink size={14} />
                   </button>
-                )}
-                <button
-                  className="btn small"
-                  aria-label="校验 winapfs 安装包"
-                  onClick={inspect}
-                >
-                  <ShieldCheck size={15} />
-                  校验安装包
-                </button>
-                <button
-                  className="link"
-                  aria-label="查看 winapfs 发布页"
-                  onClick={() => ui.attempt(() => window.bridge.driver('win'))}
-                >
-                  查看项目发布页
-                  <ExternalLink size={14} />
-                </button>
-              </div>
+                </div>
+              </>
+            )}
+          </div>
+        )}
+        <div className="provider">
+          <div className="row">
+            <div className="tile teal">
+              <HardDrive size={21} />
             </div>
+            <div className="adapt">
+              <h3>Windows 电脑上的 APFS</h3>
+              <p>可选第三方驱动 · winapfs 0.8.0 · x64</p>
+            </div>
+            {!mac && (
+              <span className={'status ' + (installed ? 'ok' : 'neutral')}>
+                <i />
+                {installed ? '检测到应用' : '默认位置未检测到'}
+              </span>
+            )}
+          </div>
+          <p>
+            需要 WinFsp 和 winapfs 服务。安装包未签名。APFS
+            默认只读，实体盘写入仍是实验功能。仅在测试盘上通过托盘菜单开启 Allow writing to disks
+            (experimental)，完成后请关闭。
+          </p>
+          <div className="row">
+            {installed && (
+              <button
+                className="btn small"
+                onClick={() => ui.attempt(() => window.bridge.driver('installed'))}
+              >
+                打开驱动管理器
+              </button>
+            )}
+            <button className="btn small" aria-label="校验 winapfs 安装包" onClick={inspect}>
+              <ShieldCheck size={15} />
+              校验安装包
+            </button>
+            <button
+              className="link"
+              aria-label="查看 winapfs 发布页"
+              onClick={() => ui.attempt(() => window.bridge.driver('win'))}
+            >
+              查看项目发布页
+              <ExternalLink size={14} />
+            </button>
+          </div>
+        </div>
       </section>
       <section className="work">
         <h2>维护与恢复</h2>

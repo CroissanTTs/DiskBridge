@@ -1,4 +1,15 @@
-import { app, BrowserWindow, dialog, ipcMain, Menu, powerSaveBlocker, session, shell } from 'electron'
+import {
+  app,
+  BrowserWindow,
+  dialog,
+  ipcMain,
+  Menu,
+  nativeImage,
+  powerSaveBlocker,
+  session,
+  shell,
+  Tray,
+} from 'electron'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { mkdtempSync, rmSync } from 'node:fs'
@@ -352,7 +363,38 @@ for (const [name, handle] of Object.entries(handlers)) {
     }
   })
 }
-function create() {
+// A signed pair has its own native status item. The portable file tools
+// are loaded by upstream Electron, so they own a single status item.
+let fileTray: Tray | undefined
+function installFileTray() {
+  if (!mac || app.isPackaged || selfTest || fileTray) return
+  const icon = nativeImage.createEmpty()
+  icon.addRepresentation({ scaleFactor: 2, buffer: Buffer.from(__TRAY_ICON__, 'base64') })
+  icon.setTemplateImage(true)
+  fileTray = new Tray(icon)
+  fileTray.setToolTip('盘桥 · 文件工具')
+  fileTray.setContextMenu(
+    Menu.buildFromTemplate([
+      { label: '打开菜单', click: openMainWindow },
+      { type: 'separator' },
+      { label: '退出盘桥', click: () => app.quit() },
+    ]),
+  )
+}
+
+function openMainWindow() {
+  if (selfTest || !app.isReady() || !win) return
+  if (mac && app.isHidden()) app.show()
+  if (win.isDestroyed()) {
+    create(true)
+    return
+  }
+  if (win.isMinimized()) win.restore()
+  win.show()
+  win.focus()
+}
+
+function create(reopened = false) {
   win = new BrowserWindow({
     width: 1140,
     height: 768,
@@ -370,7 +412,7 @@ function create() {
       nodeIntegration: false,
       webSecurity: true,
       spellcheck: false,
-      devTools: !app.isPackaged,
+      devTools: qa,
       backgroundThrottling: !isolated,
     },
   })
@@ -381,8 +423,12 @@ function create() {
     if (((input.meta || input.control) && input.key.toLowerCase() === 'r') || input.key === 'F5')
       event.preventDefault()
   })
-  win.once('ready-to-show', () => {
-    if (!isolated) win.show()
+  const created = win
+  created.once('ready-to-show', () => {
+    if (created === win && !created.isDestroyed() && (!isolated || reopened)) {
+      created.show()
+      if (reopened) created.focus()
+    }
   })
   win.on('close', e => {
     if (!isolated && (work.busy || systemBusy)) {
@@ -399,12 +445,7 @@ function create() {
     if (selfTest) app.exit(4)
   })
 }
-app.on('second-instance', () => {
-  if (win && !win.isDestroyed()) {
-    if (win.isMinimized()) win.restore()
-    win.focus()
-  }
-})
+app.on('second-instance', openMainWindow)
 app.whenReady().then(() => {
   session.defaultSession.setPermissionRequestHandler((_wc, _perm, allow) => allow(false))
   session.defaultSession.setPermissionCheckHandler(() => false)
@@ -414,10 +455,19 @@ app.whenReady().then(() => {
       Menu.buildFromTemplate([{ role: 'appMenu' }, { role: 'editMenu' }, { role: 'windowMenu' }]),
     )
   else Menu.setApplicationMenu(null)
+  installFileTray()
   create()
+  if (mac) app.on('activate', openMainWindow)
   if (selfTest) setTimeout(() => app.exit(5), 90000).unref()
 })
-app.on('window-all-closed', () => app.quit())
+app.on('window-all-closed', () => {
+  // Destroy the idle renderer on close. The menu can recreate it on demand.
+  if (!fileTray || fileTray.isDestroyed()) app.quit()
+})
+app.on('will-quit', () => {
+  fileTray?.destroy()
+  fileTray = undefined
+})
 app.on('quit', () => {
   if (selfTest && testHome)
     try {

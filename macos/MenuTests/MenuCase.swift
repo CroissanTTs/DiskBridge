@@ -104,6 +104,16 @@ struct MenuCase {
         let refreshed=MenuModel.rows([other],module:module,checking:false,failed:false,working:false)
         precondition(!refreshed.contains{ if case .open(let v)=$0.action{return v.child==volume.child};return false })
         let removed=MenuModel.rows([],module:module,checking:false,failed:false,working:false)
+        let checking=MenuModel.rows([],module:nil,checking:true,failed:false,working:false)
+        let failed=MenuModel.rows([],module:nil,checking:false,failed:true,working:false)
+        for items in [rows,blocked,refreshed,removed,checking,failed] {
+            precondition(items.first?.title=="打开菜单" && items.first?.action == .tools)
+            precondition(items.filter{$0.action == .tools}.count==1)
+            precondition(items.first?.shortcut=="o" && items[1].separator)
+        }
+        let inFlight=MenuModel.rows(both,module:module,checking:false,failed:false,working:true)
+        precondition(inFlight.allSatisfy{$0.action==nil})
+        print("Open main window is the first, unique command with and without disks OK")
         precondition(removed.contains{$0.title=="暂无外接硬盘"})
         precondition(!removed.contains{ if case .eject=$0.action{return true};return false })
         let url=URL(fileURLWithPath:"/Applications/DiskBridge.app",isDirectory:true)

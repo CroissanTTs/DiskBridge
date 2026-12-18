@@ -1,0 +1,73 @@
+# 构建与验证
+
+建议使用 Apple 芯片 Mac 的内置盘，在新检出的目录里运行。0.3.0 使用 macOS 26.5.1、Xcode 26.6、CMake 4.4、Node.js 26.5、npm 11 和 Python 3 验证。原生目标为 arm64，最低系统版本为 macOS 26.4。请使用普通用户，不需要外接盘。
+
+## 文件工具
+
+```sh
+npm ci --ignore-scripts
+npm run fetch
+npm run types
+npm run check:format
+npm run package
+npm run inspect
+```
+
+`fetch` 按 [运行时清单](../scripts/runtime.mjs) 下载适用于 Mac 和 Windows 的 Electron 与 restic 并检查 SHA-256。打包使用锁定的依赖。首次下载需要网络。请使用未修改的官方压缩包。
+
+`npm run package` 生成 `.work/public`，其中有两个可分发的文件工具 ZIP 和 `SHA256SUMS.txt`。命令不会调用开发证书。若输出目录已存在，请另存旧结果或换新目录构建。不要把本机开发目录 `dist` 用作公开发布源。
+
+Mac 包通过 `启动盘桥.command` 将应用存档交给原版 Electron 运行。启动入口先检查存档、运行时主程序与 restic 的完整性。不要把工具包内隐藏的 `.runtime` 目录移走。Windows 包包含 x64 主程序和资源文件。以下命令可分别在下载目录中检查文件摘要，输出应与发布页的清单逐字相同。
+
+```sh
+shasum -a 256 DiskBridge-0.3.0-mac-arm64-files.zip
+```
+
+```powershell
+Get-FileHash .\DiskBridge-0.3.0-win-x64.zip -Algorithm SHA256
+```
+
+## 本机测试
+
+```sh
+npm run test:images
+npm run test:links
+npm run smoke:menu
+npm run smoke
+python3 -B lab/links/overwrite_summary.py
+```
+
+- `test:images` 在系统临时目录创建并挂载自己的 APFS 镜像，测试结束后卸载。只运行 `npm test` 会跳过两项需要挂载的检查。
+- `test:links` 测试测量工具和保护条件。`overwrite_summary.py` 从公开计时记录复算，不探测真实设备。
+- `smoke:menu` 和 `smoke` 需要 Mac 图形会话和构建好的 `build/app`。它们用隔离配置打开窗口，检查菜单、复制、核对、恢复和模拟设备。
+- 若已安装 PowerShell 7，可用 `node scripts/windows-contract.ts` 核对 Windows 设备查询与模拟结果。可选参数为 `pwsh` 的绝对路径。
+
+## 原生 NTFS 引擎
+
+```sh
+python3 -B tools/macos.py test
+python3 -B tools/macos.py full
+```
+
+`test` 编译 [C++20 核心](../native)、[Swift FSKit 扩展](../macos/Extension)、菜单栏程序和控制工具，并运行核心单元测试。`full` 增加原生菜单、Swift 回调、故障恢复和独立 NTFS 读回验证。它需要在 `PATH` 或 `.runtime/driver` 中提供 `mkntfs`、`ntfsls`、`ntfscp`、`ntfscat` 与 `ntfsfix`。还可以提供 `ntfsinfo` 检查隐藏属性。测试只在新建的本地镜像里写入。
+
+自行生成多格式样本需要 FFmpeg 和 [Python 测试依赖](../lab/native/requirements-fixtures.txt)。在单独的虚拟环境安装依赖后运行 `python3 -B lab/native/generate_media.py`。真实磁盘与原始 Windows 交接文件不在仓库中。
+
+## 本机开发扩展
+
+未配置盘桥的 FSKit 扩展时，Mac 文件工具不会改变 NTFS 卷的读写状态。只核对核心或运行公开文件工具无需 Apple 开发证书。
+
+需要在 Finder 中试用写入的开发者，请使用自己的 Apple 开发团队和可用的本机开发证书。该流程需要开发者自行配置标识和权限，不能使用其他设备的开发描述文件。
+
+1. 确定可由自己团队使用的宿主标识。默认值 `app.diskbridge.desktop` 用于维护者的开发配置。若需更换，在自己的分支上同步调整 `macos/Common/Access.swift`、`macos/Menu/Companion.swift`、`tools/macos.py`、`scripts/package.mjs`、`scripts/inspect.mjs` 和 `src/core/native.ts` 中对应的 macOS 标识，保持扩展后缀 `.filesystem`、辅助工具后缀 `.control` 和 `.tools` 一致。
+2. 为扩展标识配置 [FSKit Module](https://developer.apple.com/documentation/bundleresources/entitlements/com.apple.developer.fskit.fsmodule)，确保共享应用组、团队和开发设备一致。使用 Xcode 配置本机开发描述文件。将 `DISKBRIDGE_PROFILE` 指向该文件的绝对路径。不要提交证书、私钥或描述文件。
+3. 确认 `dist` 没有正在使用的程序或尚未保存的文件。显式运行 `npm run package:dev` 才会使用本机凭据生成配套应用。`npm run inspect:dev` 可检查本机产物。不要上传这些应用和归档。
+4. 打开 `dist/DiskBridge.app`。按[本机开发指引](开始使用.txt)启用扩展，先用有独立备份的测试卷进行只读检查。避免其他驱动同时接管。菜单栏中选择“打开菜单”可调用旁边同构建版本的 `DiskBridgeTools.app`。
+
+## 依赖与发布范围
+
+- [MIT](../LICENSE) 适用于盘桥原创代码。Mac NTFS 引擎使用 C++20、Swift、Apple 系统框架与系统加密接口。旧实验工程中的盘屿驱动及 NTFS-3G 源码均未放入本仓库。代码中的其他驱动名称用于识别卷提供者、提示冲突和对照测试。
+- NTFS-3G 的独立命令行工具仅用于本地镜像构造和交叉验证，未链接至扩展，也不随发布包交付。
+- 文件工具使用 Electron、React、Lucide 等组件。依赖版本记录在 [package-lock.json](../package-lock.json)。发布包内附第三方声明、Electron 和 Chromium 的许可文件。
+- 版本备份通过单独调用 restic 0.20.0 完成。[restic 许可](../assets/restic-LICENSE.txt)随包提供。
+- Windows 的第三方 APFS 驱动及其安装程序不在发布包中。连接可能含有重要资料的盘之前，先核查驱动状态和访问权限。

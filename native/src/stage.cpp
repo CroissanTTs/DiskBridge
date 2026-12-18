@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
 #include "stage.hpp"
 #include <CommonCrypto/CommonDigest.h>
+#include <dispatch/dispatch.h>
+#include <atomic>
 
 namespace db {
 namespace {
@@ -13,6 +15,34 @@ Digest digest(View input) {
     check(input.size()<=UINT32_MAX,EOVERFLOW,"SHA-256 input too long");
     check(CC_SHA256(input.data(),CC_LONG(input.size()),out.data())==out.data(),EIO,"SHA-256 unavailable");
     return out;
+}
+void digestPages(View data,std::span<Digest> output) {
+    const size_t pages=output.size();
+    check(!(data.size()%pageBytes) && pages==data.size()/pageBytes,EINVAL,"invalid digest span");
+    if(pages<64){
+        for(size_t i=0;i<pages;++i)output[i]=digest(data.subspan(i*pageBytes,pageBytes));
+        return;
+    }
+    // Disjoint output ranges retain the existing page order. dispatch_apply
+    // joins all workers before either buffer is released or a write is sent.
+    struct Group {
+        const uint8_t* source;
+        Digest* result;
+        size_t pages;
+        std::atomic<bool> failed{false};
+    } group{data.data(),output.data(),pages};
+    dispatch_apply_f(4,dispatch_get_global_queue(QOS_CLASS_DEFAULT,0),&group,[](void* context,size_t lane) noexcept {
+        auto& job=*static_cast<Group*>(context);
+        auto limit=job.pages*(lane+1)/4;
+        for(auto i=job.pages*lane/4;i<limit;++i){
+            auto* out=job.result[i].data();
+            if(CC_SHA256(job.source+i*pageBytes,CC_LONG(pageBytes),out)!=out){
+                job.failed.store(true,std::memory_order_relaxed);
+                return;
+            }
+        }
+    });
+    check(!group.failed.load(std::memory_order_relaxed),EIO,"SHA-256 unavailable");
 }
 void Stage::start() {
     check(!failed(),EIO,"transaction failed");
@@ -112,8 +142,8 @@ void Stage::fresh(U64 at,View data) {
     check(data.size()<=16*1024*1024 && submitted+data.size()<=320*1024*1024 && payload.size()<16384,
           EFBIG,"payload capacity reached");
     Receipt r{at,{}};
-    r.hashes.reserve(data.size()/pageBytes);
-    for(size_t j=0;j<data.size();j+=pageBytes) r.hashes.push_back(digest(data.subspan(j,pageBytes)));
+    r.hashes.resize(data.size()/pageBytes);
+    digestPages(data,r.hashes);
     payload.push_back(std::move(r));
     submitted+=data.size();
     reserved.emplace(at,end);
