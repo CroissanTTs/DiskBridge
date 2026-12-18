@@ -27,7 +27,7 @@ import { targets, cache, zipName, ensure, sha } from './runtime.mjs'
 
 assert.equal(process.platform, 'darwin', '请在 macOS 构建')
 const run = (cmd, args, where = process.cwd()) => execFileSync(cmd, args, { cwd: where, stdio: 'inherit' })
-const version = JSON.parse(await readFile('package.json', 'utf8')).version
+const { version, macOSBuild } = JSON.parse(await readFile('package.json', 'utf8'))
 const mode = distribution(process.argv.slice(2))
 const out = mode.output
 if (!mode.development) await mkdir(resolve('.work'), { recursive: true })
@@ -115,7 +115,7 @@ async function apple(app, desktop, res, hash) {
     CFBundleDisplayName: '盘桥文件保护',
     CFBundleExecutable: 'DiskBridgeTools',
     CFBundleShortVersionString: version,
-    CFBundleVersion: '37',
+    CFBundleVersion: macOSBuild,
     CFBundleIconFile: 'DiskBridge.icns',
     LSApplicationCategoryType: 'public.app-category.utilities',
     NSRemovableVolumesUsageDescription: '查看您选择的移动硬盘文件，并执行复制、核对、版本备份或恢复。',
@@ -156,7 +156,7 @@ async function apple(app, desktop, res, hash) {
       LSMultipleInstancesProhibited: true,
       NSHighResolutionCapable: true,
       LSApplicationCategoryType: info.LSApplicationCategoryType,
-      NSRemovableVolumesUsageDescription: '核对外接卷的身份、写入授权和当前挂载状态。',
+      NSRemovableVolumesUsageDescription: '核对外接卷的身份、读写偏好和当前挂载状态。',
     }),
   )
   run('python3', ['-B', 'tools/macos.py', 'embed', app])

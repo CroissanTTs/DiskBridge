@@ -93,7 +93,8 @@ private final class Inspection:@unchecked Sendable {
                 // An interruption can leave a partially written root or MFT.
                 // Validate the authenticated before-images without publishing
                 // changes. Restoration is deferred to a fresh writable mount.
-                guard quick, let store=try? AccessStore(),store.authorized(name.key) else{throw error}
+                guard quick,access.resource.writeScope != .protected,
+                      let store=try? AccessStore(),store.policy(name.key) == .automatic else{throw error}
                 try checked(db_review(&device,name.key,store.directory.path))
                 task.logMessage("A verified interrupted transaction requires recovery on activation.")
             }

@@ -119,7 +119,7 @@ import AppKit
             do{
                 if let message=try await operation(){dialog("盘桥",message)}
             }catch Companion.Failure.missing {
-                dialog("未找到主界面","请将同一构建版本的 DiskBridgeTools.app 放到 DiskBridge.app 旁，再点击“打开菜单”。Finder 读写功能仍可独立使用。")
+                showNativeMenu()
             }catch Companion.Failure.untrusted {
                 dialog("未打开主界面","请确认两个应用的构建版本和签名相符，且文件完整。")
             }catch{
@@ -154,15 +154,32 @@ import AppKit
         if running.isHidden {running.unhide()}
         running.activate(options:[.activateAllWindows])
     }
+    private func openSettings(){
+        if let url=URL(string:"x-apple.systempreferences:com.apple.ExtensionsPreferences?extensionPointIdentifier=com.apple.fskit.fsmodule"){
+            NSWorkspace.shared.open(url)
+        }
+    }
+    private func showNativeMenu(){
+        let box=NSAlert()
+        box.messageText="盘桥 · 轻量版"
+        box.informativeText=MenuModel.summary(volumes,module:module,failed:failed)
+        box.alertStyle = .informational
+        box.addButton(withTitle:"关闭")
+        box.addButton(withTitle:"打开 Finder")
+        box.addButton(withTitle:"文件系统扩展…")
+        NSApp.activate()
+        switch box.runModal(){
+        case .alertSecondButtonReturn:NSWorkspace.shared.open(URL(fileURLWithPath:"/Volumes",isDirectory:true))
+        case .alertThirdButtonReturn:openSettings()
+        default:break
+        }
+    }
     @objc private func performAction(_ sender:NSMenuItem){
         guard !working,let action=sender.representedObject as? MenuAction else{return}
         switch action{
         case .refresh:refresh()
         case .quit:NSApp.terminate(nil)
-        case .settings:
-            if let url=URL(string:"x-apple.systempreferences:com.apple.ExtensionsPreferences?extensionPointIdentifier=com.apple.fskit.fsmodule"){
-                NSWorkspace.shared.open(url)
-            }
+        case .settings:openSettings()
         case .tools:openMainWindow()
         case let .open(v):
             run {
@@ -190,15 +207,15 @@ import AppKit
                 }
             }
         case let .permit(v,enable):
-            let title=enable ? "允许下次写入「\(v.name)」？":"撤销「\(v.name)」的写入授权？"
-            let body=enable ? "仅限已有完整备份的测试卷。授权会保留到主动撤销。请先关闭文件，安全推出整块盘再重新连接。":"当前挂载的权限保持不变。安全推出整块盘并重新连接后，盘桥将按只读方式挂载。"
-            guard dialog(title,body,confirm:enable ? "已备份，允许写入":"撤销授权") else{return}
+            let title=enable ? "恢复「\(v.name)」的自动写入？":"将「\(v.name)」设为只读？"
+            let body=enable ? "取消此卷的只读设置。下次接入且安全检查通过后，即可在 Finder 保存文件。":"当前挂载仍然可写。安全推出并重连后，此卷将保持只读，其他硬盘不受影响。"
+            guard dialog(title,body,confirm:enable ? "恢复自动写入":"设为只读") else{return}
             run{
                 let report=try await ModuleReport.inspect()
                 let current=try Catalog.refresh(v)
                 guard let s=current.session, enable ? current.grantAllowed(report):s.nextWrite else{throw posix(ESTALE)}
                 _=try Selection(current.child.device,current.mount).update(s.token,allow:enable)
-                return "授权已更新。请安全推出整盘并重新连接。"
+                return "读写设置已更新。请安全推出整盘并重新连接。"
             }
         case let .eject(v):
             let names=v.filter(\.mounted).map(\.name).joined(separator:"、")

@@ -18,6 +18,7 @@ final class BridgeVolume:FSVolume,FSVolume.Operations,FSVolume.ReadWriteOperatio
     private var versions:[UInt64:UInt64]=[:]
     private var lastFailure:Error?
     private var readOnly=true
+    private var pendingReadOnly=false
     private var emulation=true
 
     init(_ source:BlockAccess,_ identity:Identity,readOnly:Bool,permissions:AccessStore? = try? AccessStore()) {
@@ -40,7 +41,13 @@ final class BridgeVolume:FSVolume,FSVolume.Operations,FSVolume.ReadWriteOperatio
     }
     var requestedMountOptions:FSVolume.MountOptions {
         get {mutex.withLock {readOnly ? [.readOnly]:[]}}
-        set {mutex.withLock {if newValue.contains(.readOnly){readOnly=true}}}
+        set {if newValue.contains(.readOnly){requestReadOnly()}}
+    }
+    private func requestReadOnly(){
+        mutex.withLock {
+            if active==nil {pendingReadOnly=true}
+            readOnly=true
+        }
     }
     var supportedVolumeCapabilities: FSVolume.SupportedCapabilities {
         let caps=FSVolume.SupportedCapabilities()
@@ -100,8 +107,9 @@ final class BridgeVolume:FSVolume,FSVolume.Operations,FSVolume.ReadWriteOperatio
                 if requested {readOnly=true}
                 return try node(active.info(active.root),active)
             }
-            let m=try Mount(access:device,identity:identity,readOnly:forced || requested,grants:permissions)
+            let m=try Mount(access:device,identity:identity,readOnly:forced || requested || pendingReadOnly,grants:permissions)
             let item=try node(m.info(m.root),m)
+            pendingReadOnly=false
             readOnly = !m.writable
             active=m
             lastFailure=nil
@@ -115,9 +123,7 @@ final class BridgeVolume:FSVolume,FSVolume.Operations,FSVolume.ReadWriteOperatio
         catch{reply(nil,error)}
     }
     func mount(options:FSTaskOptions,replyHandler reply:@escaping @Sendable (Error?)->Void){
-        mutex.withLock {
-            if protectedMount(options) || forced {readOnly=true}
-        }
+        if protectedMount(options) || forced {requestReadOnly()}
         reply(nil)
     }
     func synchronize(flags:FSSyncFlags,replyHandler reply:@escaping @Sendable (Error?)->Void){
@@ -296,7 +302,7 @@ final class BridgeVolume:FSVolume,FSVolume.Operations,FSVolume.ReadWriteOperatio
         do{
             let value=try perform {m in
                 let ref=try m.reference(item),key=try component(name)
-                if key==nativeStatusName && ref==m.root {return try JSONEncoder().encode(m.status())}
+                if key==nativeStatusName && ref==m.root {return try JSONEncoder().encode(m.status(readOnly:readOnly))}
                 if key==nativeCountersName && ref==m.root {return try m.metrics()}
                 let data=Values()
                 try data.read(m,ref,key)

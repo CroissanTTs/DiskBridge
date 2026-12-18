@@ -389,8 +389,8 @@ export async function executeDevice(old: Device, action: DeviceAction) {
       throw new Error('无法核实偏好是否已保存。请刷新查看此卷的下次接入权限。')
     return {
       note: allow
-        ? '已保存此卷的写入授权。请安全推出并重新连接，预检通过后再在 Finder 使用。'
-        : '已撤销此卷的写入授权。当前挂载方式不变，安全推出并重新连接后生效。',
+        ? '已恢复自动写入。请安全推出并重新连接，检查通过后即可在 Finder 保存文件。'
+        : '已设为只读。当前挂载方式不变，安全推出并重新连接后生效。',
     }
   }
   if (cmd.tool === 'winapfs') await verifyWinTools(winFolder)

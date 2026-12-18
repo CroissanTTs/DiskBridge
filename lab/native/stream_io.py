@@ -12,7 +12,7 @@ import sys
 import tempfile
 from time import time
 
-from attached import OUT, PROJECT, SIZE, ready, require, session, run, read_only_barrier
+from attached import OUT, PROJECT, SIZE, ready, require, session, run, read_only_barrier, require_auto
 
 sys.path.insert(0, str(PROJECT / "lab/links"))
 import bench as b
@@ -161,10 +161,7 @@ def exercise():
             file.truncate(SIZE)
         run(OUT / "mkntfs", "-F", "-Q", "-s", "512", "-L", label, image)
         with session(image, label, automatic=True) as (path, access, guard):
-            state = access()
-            read_only_barrier(path)
-            require(state["canGrant"] and not state["nextWrite"], "授权初始状态异常")
-            require(access("allow", state["token"])["nextWrite"], "镜像授权失败")
+            require_auto(path, access)
         with session(image, label, automatic=True) as (path, access, guard):
             state = access()
             require(
@@ -203,7 +200,7 @@ def exercise():
                 result["edited"]["stored"] > result["written"]["stored"],
                 "没有覆盖前镜像保护",
             )
-            require(access("revoke", state["token"])["nextWrite"] is False, "撤权失败")
+            require(access("revoke", state["token"])["nextWrite"] is False, "设置只读失败")
         independent(image, content)
         print(
             "PASS bulk transfer, post-remount overwrite, neighbors, interleaved reads, truncate and offline check",
@@ -215,7 +212,7 @@ def exercise():
             verify(path, content)
             result["read"] = metrics(path)
             require(result["read"].get("hits", 0) > 0, "未实际覆盖连续预读")
-            require(not access()["nextWrite"], "撤权未生效")
+            require(not access()["nextWrite"], "只读设置未生效")
         require(before == digest(image.read_bytes()), "只读挂载改写了镜像")
         result.update(final=digest(content), finalSize=len(content), checked=time())
         (OUT / "stream-mounted.json").write_text(json.dumps(result, indent=2) + "\n")

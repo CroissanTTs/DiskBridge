@@ -54,7 +54,10 @@ struct TrayVolume: Sendable, Equatable {
         if !readOnly && !s.nextWrite{return "重连后恢复只读"}
         if readOnly && s.nextWrite && s.reason=="preference" {return "安全推出并重连后生效"}
         switch s.reason {
-        case nil,"preference":return nil
+        case nil:return nil
+        case "preference":return "已设为只读"
+        case "check:scope":return "未确认是外接数据卷，保持只读"
+        case "check:preference":return "无法核实读写设置，保持只读"
         case "check:dirty":return "上次未安全关闭，请先备份"
         case "check:hibernation":return "发现 Windows 休眠文件"
         case "check:boot":return "主备引导扇区不一致"

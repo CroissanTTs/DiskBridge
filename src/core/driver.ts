@@ -55,9 +55,11 @@ function isSession(d: Device, v: unknown): v is BridgeSession {
 }
 const reasons: Record<string, string> = {
   requested: '系统本次要求只读挂载。',
-  preference: '此卷默认只读。可为已备份的测试卷单独授权。',
+  preference: '已为此卷设置只读。如需保存文件，请恢复自动写入。',
   group: '无法打开本机授权目录。请检查应用签名和扩展位置。',
   resource: 'macOS 只提供了只读资源。请检查设备写保护和挂载方式。',
+  'check:scope': '未确认这是外接数据卷或本地磁盘镜像，保持只读。',
+  'check:preference': '无法核实本机读写设置，已停止自动写入。请保留本地日志。',
   'check:boot': '备份引导扇区与主引导扇区不一致。请保留原盘并先复制可读文件。',
   'check:mirror': '文件记录表与其镜像不一致。请保留原盘并先复制可读文件。',
   'check:layout': '此卷的布局或文件记录超出支持范围，保持只读。',
@@ -97,10 +99,10 @@ export function withSession(device: Device, raw: unknown): Device {
     d.access = 'unknown'
     notes.push('系统与驱动报告的权限不一致，已暂停 App 内写入。')
   } else if (s.mode === 'read-write') {
-    if (!s.nextWrite) notes.push('写入授权已撤销。当前 Finder 挂载仍可写，安全推出并重连后生效。')
+    if (!s.nextWrite) notes.push('已设为只读。当前 Finder 挂载仍可写，安全推出并重连后生效。')
     else if (s.writing) notes.push('正在写入，请勿断开设备。')
   } else if (s.nextWrite && s.reason === 'preference') {
-    notes.push('已保存此卷的写入授权。安全推出整盘并重连，预检通过后才可写入。')
+    notes.push('已恢复自动写入。安全推出整盘并重连，检查通过后即可写入。')
   } else {
     const reason = s.reason || ''
     notes.push(
@@ -142,7 +144,7 @@ export function sessionCommand(d: Device, write: boolean) {
   ) {
     throw new Error('此卷未通过写入保护检查')
   }
-  if (!write && !s.nextWrite) throw new Error('当前卷没有待撤销的写入授权')
+  if (!write && !s.nextWrite) throw new Error('当前卷未启用自动写入')
   return [write ? 'allow' : 'revoke', d.device, d.mount, s.token]
 }
 

@@ -69,6 +69,15 @@ struct MenuCase {
         let active=volume.session!
         rw.session=AccessState(bsd:active.bsd,token:active.token,identity:active.identity,mode:"read-write",reason:nil,
             recovery:nil,canGrant:false,nextWrite:true,writing:false)
+        let summary=MenuModel.summary([rw,other],module:module,failed:false)
+        precondition(summary.contains("旅行") && summary.contains("可读写") && !summary.contains("Video"))
+        precondition(MenuModel.summary([volume],module:module,failed:false).contains("已设为只读"))
+        precondition(MenuModel.summary([],module:module,failed:false).contains("无需选盘"))
+        precondition(MenuModel.summary([],module:nil,failed:false).contains("文件系统扩展"))
+        precondition(MenuModel.summary([],module:module,failed:true).contains("无法读取设备列表"))
+        let automaticRows=MenuModel.rows([rw],module:module,checking:false,failed:false,working:false)
+        precondition(automaticRows.contains{$0.title=="设为只读…" && $0.action == .permit(rw,false)})
+        precondition(!automaticRows.contains{$0.title.contains("授权") || $0.title.contains("允许写入")})
         precondition(rw.canProtectEvents(module) && !volume.canProtectEvents(module) && !other.canProtectEvents(module))
         precondition(MenuModel.rows([rw],module:module,checking:false,failed:false,working:false)
             .contains {if case .protectEvents=$0.action{return true};return false})
@@ -95,6 +104,7 @@ struct MenuCase {
             if case .open(let v)=line.action{return v.mount}
             return nil
         }
+        precondition(rows.contains{$0.title=="恢复自动写入…" && $0.action == .permit(volume,true)})
         precondition(open==["/Volumes/旅行","/Volumes/Video"])
         precondition(rows.filter{ if case .permit(_ ,true)=$0.action{return true};return false }.count==1)
         precondition(rows.filter{ if case .eject(let batch)=$0.action{return batch.count==2};return false }.count==1)

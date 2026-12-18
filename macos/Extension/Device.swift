@@ -16,13 +16,16 @@ func deviceError(_ error: Error) -> Int32 {
 protocol ByteResource:AnyObject {
     var bsdName:String { get }
     var isWritable:Bool { get }
+    var writeScope:MediaScope { get }
     var blockSize:UInt64 { get }
     var blockCount:UInt64 { get }
     func read(into buffer:UnsafeMutableRawBufferPointer,startingAt offset:off_t,length:Int) throws -> Int
     func write(from buffer:UnsafeRawBufferPointer,startingAt offset:off_t,length:Int) throws -> Int
     func metadataFlush() throws
 }
-extension FSBlockDeviceResource:ByteResource {}
+extension FSBlockDeviceResource:ByteResource {
+    var writeScope:MediaScope { MediaScope.resolve(bsd:bsdName,blockSize:blockSize,blocks:blockCount) }
+}
 
 // Only direct device I/O is used for NTFS ranges. Neither delayed writes
 // nor FSKit's metadata-buffer read/write path is used on these intervals.
@@ -117,10 +120,13 @@ final class Mount {
         id=identity
         store=grants
         var opened:OpaquePointer?
-        let approved=grants?.authorized(identity.key) == true
+        let policy=grants?.policy(identity.key) ?? .unavailable
+        let approved=policy == .automatic
         if readOnly { denial="requested" }
         else if grants==nil { denial="group" }
         else if !access.resource.isWritable { denial="resource" }
+        else if access.resource.writeScope == .protected { denial="check:scope" }
+        else if policy == .unavailable { denial="check:preference" }
         else if approved,let grants {
             var io=try access.callbacks(writable:true)
             let result=db_mount(&io,identity.key,grants.directory.path,6,&opened)
@@ -161,13 +167,19 @@ final class Mount {
         try checked(db_state(handle,&result))
         return result
     }
-    func status() throws -> AccessState{
+    func status(readOnly:Bool) throws -> AccessState{
         let current=try state()
-        let permission=store?.authorized(id.key)==true
+        // An unsafe volume cannot acquire a write preference. A manual
+        // exception changes the next mount only, never a live file handle.
+        let policy=store?.policy(id.key) ?? .unavailable
+        let restricted=readOnly && current.writable != 0
+        let eligible=current.stopped==0 && !restricted && (denial==nil || denial=="preference")
+        let permission=eligible && policy == .automatic
+        let notice=restricted ? "requested":(eligible && policy == .unavailable ? "check:preference":denial)
         return AccessState(bsd:access.resource.bsdName,token:nonce,identity:id.key,
-            mode:current.stopped != 0 ? "stopped" : (current.writable != 0 ? "read-write":"read-only"),
-            reason:denial,recovery:current.recovered != 0 ? "interrupted":nil,
-            canGrant:denial=="preference" && !permission && current.stopped==0,nextWrite:permission,
+            mode:current.stopped != 0 ? "stopped" : (!readOnly && current.writable != 0 ? "read-write":"read-only"),
+            reason:notice,recovery:current.recovered != 0 ? "interrupted":nil,
+            canGrant:eligible && denial=="preference" && policy == .readOnly,nextWrite:permission,
             writing:current.pending != 0)
     }
     func metrics() throws -> Data {

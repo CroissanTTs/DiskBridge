@@ -181,6 +181,8 @@ test('自研扩展拒写时显示实际原因，禁用错误的写入授权', as
     ['check:hibernation', /休眠/],
     ['resource', /写保护|只读资源/],
     ['group', /授权目录/],
+    ['check:scope', /外接|内置/],
+    ['check:preference', /偏好|设置/],
     ['check:log', /日志/],
     ['check:layout', /布局/],
     ['check:boot', /引导扇区/],

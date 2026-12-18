@@ -226,12 +226,12 @@ export function DrivePanel({
               }
               onClick={() => action(d, 'write')}
             >
-              下次接入允许写入
+              恢复自动写入
             </button>
           )}
         {mac && d.provider === '盘桥 NTFS' && d.session?.nextWrite && (
           <button className="btn small" disabled={disabled} onClick={() => action(d, 'readonly')}>
-            撤销写入授权
+            设为只读
           </button>
         )}
         {mac && d.format === 'NTFS' && !d.session && d.access !== 'rw' && (
@@ -407,8 +407,8 @@ export function Settings({ ui }: { ui: UI }) {
                   文件系统扩展”中只启用一种 NTFS 驱动。切换后重新连接测试盘。
                 </p>
                 <p>
-                  首次接入默认只读。在设备总览选择“下次接入允许写入”，安全推出并重连。确认显示“盘桥
-                  NTFS”和“可读写”后，即可在 Finder 直接操作。
+                  启用盘桥 NTFS 后，外接 NTFS 数据卷通过检查即可直接在 Finder
+                  保存文件，无需逐盘设置。如需保护某个卷，可选择“设为只读”，安全推出并重连后生效。
                 </p>
                 <p>
                   仅限已备份的普通 NTFS 3.1

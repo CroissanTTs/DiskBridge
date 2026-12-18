@@ -11,7 +11,7 @@ import subprocess
 import sys
 import tempfile
 
-from attached import OUT, PROJECT, SIZE, ready, run, require, images, session, read_only_barrier
+from attached import OUT, PROJECT, SIZE, ready, run, require, images, session, read_only_barrier, require_auto
 from fixtures import sample_set
 
 
@@ -130,10 +130,7 @@ def trial():
             f.truncate(SIZE)
         run(OUT / 'mkntfs', '-F', '-Q', '-s', '512', '-L', label, image)
         with session(image, label, automatic=True) as (root, access, guard):
-            first = access()
-            read_only_barrier(root)
-            require(first['canGrant'] and not first['nextWrite'], '初次接入权限异常')
-            require(access('allow', first['token'])['nextWrite'], '未能授权测试镜像')
+            require_auto(root, access)
         with session(image, label, automatic=True) as (root, access, guard):
             try:
                 version = app('prepare', root, access)
@@ -173,9 +170,9 @@ def trial():
                     flush=True,
                 )
             finally:
-                require(not access('revoke', access()['token'])['nextWrite'], '撤销测试授权失败')
+                require(not access('revoke', access()['token'])['nextWrite'], '设置测试卷只读失败')
         with session(image, label, automatic=True) as (root, access, guard):
-            require(not access()['nextWrite'], '未撤销授权')
+            require(not access()['nextWrite'], '只读设置未生效')
             read_only_barrier(root)
             verify(checked_path(root, result['full']), dirs, files)
             verify(checked_path(root, version['copied']), dirs, changed)

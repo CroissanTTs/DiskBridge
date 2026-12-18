@@ -11,7 +11,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
-from attached import OUT, PROJECT, LARGE, ready, run, require, images, session, read_only_barrier
+from attached import OUT, PROJECT, LARGE, ready, run, require, images, session, read_only_barrier, require_auto
 
 BIG = 4294979641
 DIGEST = 'd78e5daab552886713e0fb8e2cdda18ed0d48c6f5c2d184eb6001883ab550c89'
@@ -69,10 +69,7 @@ def exercise():
             f.truncate(LARGE)
         run(OUT / 'mkntfs', '-F', '-Q', '-s', '512', '-L', label, image)
         with session(image, label, automatic=True) as (path, access, guard):
-            read_only_barrier(path)
-            state = access()
-            require(state['canGrant'] and not state['nextWrite'], '首次挂载状态异常')
-            require(access('allow', state['token'])['nextWrite'], '授权失败')
+            require_auto(path, access)
         folder = None
         for kind in ('trialStart', 'trialReply', 'trialVerify'):
             with session(image, label, automatic=True) as (path, access, guard):
@@ -89,7 +86,7 @@ def exercise():
                     raise
                 finally:
                     if current['nextWrite'] and revoke:
-                        require(not access('revoke', current['token'])['nextWrite'], '撤销失败')
+                        require(not access('revoke', current['token'])['nextWrite'], '设置只读失败')
         require(
             history[-1]['counts']['bytes'] == 8594286786 and history[-1]['counts']['files'] == 4107,
             '内容统计差异',

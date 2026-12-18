@@ -10,7 +10,7 @@ import subprocess
 import sys
 import tempfile
 
-from attached import OUT, PROJECT, SIZE, ready, run, require, images, session, read_only_barrier
+from attached import OUT, PROJECT, SIZE, ready, run, require, images, session, read_only_barrier, require_auto
 
 
 def finder_step(step, body, *args):
@@ -88,19 +88,9 @@ def round_trip(root, label, source, dest, guard):
     finder_step('copy to APFS', copy, name / '返回样本.txt', dest)
 
 
-def native_copy(path, label, original, guard):
-    guard()
-    # Confirm Finder sees this exact mounted volume. A successful request to
-    # reveal a file is not treated as evidence of an interactive drag/drop.
-    answer = finder_step(
-        'disk visible',
-        """
-    set diskLabel to item 1 of argv
-    tell application "Finder" to return (exists disk diskLabel)
-    """,
-        label,
-    )
-    require(answer == 'true', 'Finder 中没有本次测试卷')
+def native_copy(path, original, guard):
+    # FileManagerLab checks visibility and writability using Foundation.
+    # Finder automation is a separate trial and needs its own privacy grant.
     guard()
     st = path.stat()
     p = subprocess.run(
@@ -163,23 +153,16 @@ def trial():
             f.truncate(SIZE)
         run(OUT / 'mkntfs', '-F', '-Q', '-s', '512', '-L', label, image)
         with session(image, label, automatic=True) as (path, access, guard):
-            first = access()
-            require(first['canGrant'] and not first['nextWrite'], '初次接入状态无效')
-            read_only_barrier(path)
-            require(access('allow', first['token'])['nextWrite'], '授权失败')
-            print('PASS Automatic read-only mount', flush=True)
-        with session(image, label, automatic=True) as (path, access, guard):
-            active = access()
+            active = require_auto(path, access)
+            print('PASS First insertion automatic read-write mount', flush=True)
             try:
-                require(
-                    active['mode'] == 'read-write' and active['token'] != first['token'], '系统未自动读写挂载'
-                )
                 guard()
                 if native:
-                    report['revealRequestAccepted'] = native_copy(path, label, original, guard)
-                    report['finderRecognizedDisk'] = True
+                    report['revealRequestAccepted'] = native_copy(path, original, guard)
+                    report['foundationBrowsableVolume'] = True
                 else:
                     round_trip(path, label, original, restored, guard)
+                    report['finderRecognizedDisk'] = True
                 guard()
                 require(result.read_bytes() == content == original.read_bytes(), 'Finder 复制回读有差异')
                 check = path / '移入测试/返回样本.txt'
@@ -200,13 +183,14 @@ def trial():
                 require(not access('revoke', active['token'])['nextWrite'], '撤销失败')
         with session(image, label, automatic=True) as (path, access, guard):
             current = access()
-            require(current['mode'] == 'read-only' and not current['nextWrite'], '撤销未生效')
+            require(current['mode'] == 'read-only' and not current['nextWrite']
+                    and current['token'] != active['token'], '只读重挂未生效')
             read_only_barrier(path)
             require((path / '移入测试/返回样本.txt').read_bytes() == b'v2\n' + content, '重挂载后内容不符')
         require(run(OUT / 'ntfscat', image, '/移入测试/返回样本.txt') == b'v2\n' + content, '独立回读有差异')
         report.update(
             time=datetime.now(timezone.utc).isoformat(),
-            automaticMounts=3,
+            automaticMounts=2,
             finderRoundTrip=not native,
             nativeRoundTrip=native,
             replacementVerified=True,

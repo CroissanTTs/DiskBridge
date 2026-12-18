@@ -301,7 +301,7 @@ try {
   await app.evaluate(({ ipcMain }) => {
     const drives = [false, true].map((write, i) => ({
       key: 'qa-disk-' + i,
-      label: write ? '测试卷 · 已授权' : '测试卷 · 初次接入',
+      label: write ? '测试卷 · 自动写入' : '测试卷 · 已设只读',
       uuid: 'test-' + i,
       connectionId: String(5678 + i),
       disk: 'disk12',
@@ -344,11 +344,11 @@ try {
   })
   await click('设备总览')
   await click('刷新')
-  await show('测试卷 · 初次接入')
-  await show('撤销写入授权')
+  await show('测试卷 · 已设只读')
+  await show('设为只读')
   assert.ok((await page.locator('body').innerText()).includes('USB 10 Gb/s'))
   await image('mac-fskit')
-  await click('下次接入允许写入')
+  await click('恢复自动写入')
   await show('隔离测试模式禁用真实设备')
   await click('知道了')
   await click('驱动与设置')
@@ -357,7 +357,7 @@ try {
   assert.equal(await page.getByText(/GitHub 文件工具包不含 NTFS 驱动/).count(), 0)
   await image('mac-settings')
   assert.equal(await button('打开驱动管理器').count(), 0)
-  console.log('PASS  盘桥内置扩展状态、单卷授权与撤销、隔离模式阻止真实设备操作')
+  console.log('PASS  盘桥内置扩展状态、自动写入和只读例外、隔离模式阻止真实设备操作')
   assert.deepEqual(errors, [])
   console.log('PASS  历史记录、设置与小窗口检查')
 } catch (e) {

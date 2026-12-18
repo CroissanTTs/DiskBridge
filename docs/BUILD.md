@@ -61,8 +61,27 @@ python3 -B tools/macos.py full
 
 1. 确定可由自己团队使用的宿主标识。默认值 `app.diskbridge.desktop` 用于维护者的开发配置。若需更换，在自己的分支上同步调整 `macos/Common/Access.swift`、`macos/Menu/Companion.swift`、`tools/macos.py`、`scripts/package.mjs`、`scripts/inspect.mjs` 和 `src/core/native.ts` 中对应的 macOS 标识，保持扩展后缀 `.filesystem`、辅助工具后缀 `.control` 和 `.tools` 一致。
 2. 为扩展标识配置 [FSKit Module](https://developer.apple.com/documentation/bundleresources/entitlements/com.apple.developer.fskit.fsmodule)，确保共享应用组、团队和开发设备一致。使用 Xcode 配置本机开发描述文件。将 `DISKBRIDGE_PROFILE` 指向该文件的绝对路径。不要提交证书、私钥或描述文件。
-3. 确认 `dist` 没有正在使用的程序或尚未保存的文件。显式运行 `npm run package:dev` 才会使用本机凭据生成配套应用。`npm run inspect:dev` 可检查本机产物。不要上传这些应用和归档。
-4. 打开 `dist/DiskBridge.app`。按[本机开发指引](开始使用.txt)启用扩展，先用有独立备份的测试卷进行只读检查。避免其他驱动同时接管。菜单栏中选择“打开菜单”可调用旁边同构建版本的 `DiskBridgeTools.app`。
+3. 只需 Finder 读写时，执行 `python3 -B tools/macos.py lite`，生成 `.work/lite/` 下仅供本机使用的开发 ZIP。完整解压后，将 `DiskBridge.app` 放在稳定位置。这个流程不需要 Node.js、Electron 或 restic。使用 `python3 -B tools/macos.py lite-check` 可在没有开发凭据时临时构建并验证文件清单和解压结果，检查完即清除临时包。
+4. 若还需要备份、核对和恢复，确认 `dist` 内没有正在使用的程序或尚未保存的文件，再执行 `npm run package:dev` 生成配套应用。`npm run inspect:dev` 可检查本机产物。以上使用个人开发凭据生成的应用和归档均不可上传。
+5. 只保留一份已登记的 `DiskBridge.app`，打开后按[本机开发指引](开始使用.txt)启用扩展。第 38 版起，通过检查的外接 NTFS 数据卷首次接入即可写。先用可丢弃的测试镜像或有独立备份的测试盘验证。保持其他 NTFS 驱动关闭。菜单栏的“打开菜单”会显示原生状态，若旁边放有同一构建、签名匹配的 `DiskBridgeTools.app`，则会打开文件工具。
+
+### 首次接入与只读保护验证
+
+`npm run test:lite` 在不使用开发证书的情况下检查轻量版的内容清单、编译和解压。系统级测试则需要已经启用第 38 版本机扩展。以下脚本使用当前仓库的 `dist/DiskBridge.app`。如果只构建了轻量版，请将它解压到这个位置后再启用扩展，避免注册副本。
+
+给 `.runtime/driver/` 提供上文的 NTFS 命令行工具。先运行 `python3 -B lab/native/generate_media.py` 生成样本，备份测试还需完成文件工具构建和依赖准备。使用普通用户，建议先断开物理测试盘。脚本只接受本轮创建的私有镜像，检查设备归属、文件系统提供者与挂载身份后才操作。
+
+```sh
+python3 -B lab/native/attached.py
+python3 -B lab/native/partitioned.py
+python3 -B lab/native/faults.py
+python3 -B lab/native/finder.py --native
+python3 -B lab/native/stream_io.py
+python3 -B lab/native/system_recovery.py
+python3 -B lab/native/large.py
+```
+
+`partitioned.py` 验证 GPT 和 MBR 两种双分区镜像，单独设为只读后比较整个分区的 SHA-256。`faults.py` 仅对未挂载的私有镜像制造异常。`finder.py --native` 使用系统文件接口验证卷可见性和原子保存。需要直接控制 Finder 时可单独执行 `python3 -B lab/native/finder.py --finder`，由 macOS 管理自动化权限。`large.py` 至少需要 16 GiB 可用空间。
 
 ## 依赖与发布范围
 

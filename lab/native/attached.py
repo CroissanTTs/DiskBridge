@@ -65,7 +65,7 @@ def require_idle(physical, pair, mounts):
         )
 
 
-def require_driver(status, physical, observed=None):
+def require_driver(status, physical, observed=None, *, rows=None):
     require(
         status.get('installed')
         and status.get('groupAvailable')
@@ -74,12 +74,12 @@ def require_driver(status, physical, observed=None):
         and status.get('otherNTFS') is False,
         '请先确认系统已启用当前盘桥扩展，且没有其他 NTFS 扩展接管',
     )
-    if physical:
+    if physical and not (rows is not None and apfs_only(physical, rows)):
         require(observed is not None, '检测到未核实的外接实盘，虚拟盘实验尚未开始')
         require_idle(physical, *observed)
 
 
-def require_bound(image, dev, rows, disk, size=SIZE):
+def require_bound(image, dev, rows, disk, size=SIZE, *, scheme=None):
     require(re.fullmatch(r'/dev/disk[0-9]+', dev), '本次镜像编号无效')
     owned = [
         e['dev-entry']
@@ -88,8 +88,13 @@ def require_bound(image, dev, rows, disk, size=SIZE):
         for e in i.get('system-entities', [])
         if 'dev-entry' in e
     ]
+    expected = [dev]
+    if scheme is not None:
+        require(scheme in ('GUID_partition_scheme', 'FDisk_partition_scheme') and size == SIZE
+                and disk.get('Content') == scheme, '测试镜像分区表不符')
+        expected += [dev + 's1', dev + 's2']
     require(
-        owned == [dev]
+        sorted(owned) == expected
         and disk.get('DeviceIdentifier') == dev[5:]
         and disk.get('WholeDisk') is True
         and disk.get('VirtualOrPhysical') == 'Virtual'
@@ -111,17 +116,80 @@ def check(image, dev):
     return info
 
 
+def apfs_only(physical, rows):
+    # A mounted APFS-only physical disk cannot be a target for this driver.
+    # Do not open any path on it or change its mount state.
+    if not physical or len(physical) != len(rows) or len(set(physical)) != len(physical):
+        return False
+    if {d.get('DeviceIdentifier') for d in rows} != set(physical):
+        return False
+    for d in rows:
+        disk = d.get('DeviceIdentifier', '')
+        if not re.fullmatch(r'disk[0-9]+', disk) or d.get('OSInternal') is not False:
+            return False
+        parts = d.get('Partitions', [])
+        if d.get('Content') != 'GUID_partition_scheme' or not any(p.get('Content') == 'Apple_APFS' for p in parts):
+            return False
+        if len({p.get('DeviceIdentifier') for p in parts}) != len(parts):
+            return False
+        for p in parts:
+            if p.get('Content') not in ('Apple_APFS', 'EFI', 'Microsoft Reserved'):
+                return False
+            if not re.fullmatch(disk + r's[0-9]+', p.get('DeviceIdentifier', '')):
+                return False
+    return True
+
+
+def automatic_state(state, *, pending=False):
+    return (
+        state.get('mode') == 'read-write'
+        and state.get('nextWrite') is True
+        and state.get('canGrant') is False
+        and state.get('writing') is pending
+        and not state.get('reason') and not state.get('recovery')
+    )
+
+
+def require_auto(path, access):
+    state = access()
+    if automatic_state(state, pending=True):
+        # macOS can create .fseventsd immediately. Flush only this verified test
+        # mount, never use a system-wide sync or accept a changed connection.
+        ref = tuple(state.get(k) for k in ('bsd', 'identity', 'token'))
+        require(all(ref), '缺少测试卷身份')
+        fd = os.open(path, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+        try:
+            limit = time.monotonic() + 10
+            while time.monotonic() < limit:
+                state = access()
+                require(tuple(state.get(k) for k in ('bsd', 'identity', 'token')) == ref
+                        and os.path.samestat(os.fstat(fd), os.stat(path, follow_symlinks=False))
+                        and not os.fstatvfs(fd).f_flag & os.ST_RDONLY, '镜像挂载身份或读写状态已变化')
+                if not automatic_state(state, pending=True):
+                    break
+                os.fsync(fd)
+                time.sleep(0.1)
+        finally:
+            os.close(fd)
+    require(not state.get('writing'), '首次挂载仍有待提交写入')
+    require(automatic_state(state) and not os.statvfs(path).f_flag & os.ST_RDONLY,
+            '首次接入没有自动读写挂载 ' + str(state.get('reason', state.get('mode'))))
+    return state
+
+
 def ready():
     run('/usr/bin/codesign', '--verify', '--deep', '--strict', APP)
-    physical = plist(DU, 'list', '-plist', 'external', 'physical')['WholeDisks']
+    listing = plist(DU, 'list', '-plist', 'external', 'physical')
+    physical = listing['WholeDisks']
+    rows = listing['AllDisksAndPartitions']
     observed = None
-    if physical:
+    if physical and not apfs_only(physical, rows):
         if str(PROJECT / 'lab/links') not in sys.path:
             sys.path.insert(0, str(PROJECT / 'lab/links'))
         from hardware import disk_pair
 
         observed = (disk_pair(), run('/sbin/mount').decode())
-    require_driver(json.loads(run(HELPER, 'status')), physical, observed)
+    require_driver(json.loads(run(HELPER, 'status')), physical, observed, rows=rows)
 
 
 @contextmanager
@@ -151,7 +219,8 @@ def session(image, label, *, automatic=False, rescue=False):
             try:
                 run(DU, 'mount', dev, timeout=90)
             except subprocess.CalledProcessError:
-                if not rescue: raise
+                if not rescue:
+                    raise
                 ready()
                 require(not check(image,dev).get('MountPoint'), '意外挂载，取消后续操作')
                 print('Normal mount refused, requesting a read-only mount', flush=True)
@@ -229,17 +298,31 @@ def exercise():
         with image.open('xb') as f:
             f.truncate(SIZE)
         run(OUT / 'mkntfs', '-F', '-Q', '-s', '512', '-L', label, image)
+        with session(image, label, automatic=True) as (path, access, guard):
+            state = require_auto(path, access)
+            guard()
+            sample = path / 'first-connection.bin'
+            with sample.open('xb') as f:
+                f.write(b'first')
+                f.flush()
+                os.fsync(f.fileno())
+            require(sample.read_bytes() == b'first', '首次挂载即时回读失败')
+            sample.unlink()
+            guard()
+            require(not access('revoke', state['token'])['nextWrite'], '无法保存只读例外')
+            evidence.append('initial:auto-rw')
+            print('PASS First insertion automatic RW, write and read without a permit', flush=True)
         clean = hashlib.sha256(image.read_bytes()).hexdigest()
         with session(image, label) as (path, access, guard):
             initial = access()
             require(
                 initial['mode'] == 'read-only' and initial['canGrant'] and not initial['nextWrite'],
-                '首次只读检查失败',
+                '只读例外未生效',
             )
             read_only_barrier(path)
-            require(access('allow', initial['token'])['nextWrite'], '未能写入本机授权')
-            evidence.append('initial:ro')
-            print('PASS first insertion read-only, kernel denied creation, grant saved', flush=True)
+            require(access('allow', initial['token'])['nextWrite'], '无法恢复自动写入')
+            evidence.append('protected:ro')
+            print('PASS explicit read-only protection, kernel denied creation, automatic mode restored', flush=True)
         require(hashlib.sha256(image.read_bytes()).hexdigest() == clean, '只读镜像发生改变')
         with session(image, label) as (path, access, guard):
             current = access()
@@ -303,7 +386,7 @@ def exercise():
             'physical': False,
             'imageBytes': SIZE,
             'provider': 'diskbridgentfs',
-            'normalDetachments': 4,
+            'normalDetachments': 5,
             'staleTokenRefused': True,
             'readOnlyCreationErrors': ['EROFS', 'EROFS'],
             'readOnlyHashStable': True,

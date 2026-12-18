@@ -150,8 +150,8 @@ const actionDetails: Record<DeviceAction, (d: Device) => [string, string]> = {
   write: d =>
     d.provider === '盘桥 NTFS'
       ? [
-          '下次接入允许写入',
-          '仅对此 NTFS 卷保存偏好。安全推出并重连后，盘桥将检查卷状态，必要时尝试回滚本机中断的写入。异常断开可能导致数据损失。完全克隆的卷也可能匹配此授权，请勿同时连接。',
+          '恢复自动写入',
+          '取消此卷的只读设置。安全推出并重连后，检查通过即可写入。完整克隆的卷可能共用设置，请勿同时连接。',
         ]
       : [
           '开启实验性写入',
@@ -160,7 +160,7 @@ const actionDetails: Record<DeviceAction, (d: Device) => [string, string]> = {
   readonly: d =>
     d.provider === '盘桥 NTFS'
       ? [
-          '撤销写入授权',
+          '设为只读',
           '下次接入时盘桥将以只读方式挂载。目前 Finder 的权限不变，请在所有写入完成后安全推出整盘。',
         ]
       : ['切回只读', '请关闭同一分区所有卷上的文件，切换时会重新挂载。winapfs 将保存新的访问偏好。'],

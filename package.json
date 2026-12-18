@@ -2,6 +2,7 @@
   "name": "diskbridge-desktop",
   "productName": "DiskBridge",
   "version": "0.3.0",
+  "macOSBuild": "38",
   "description": "盘桥 · 移动硬盘的跨平台读写与文件保护",
   "private": true,
   "license": "MIT",
@@ -27,6 +28,7 @@
     "driver:test": "python3 -B tools/macos.py test",
     "driver:full": "python3 -B tools/macos.py full",
     "driver:attached": "python3 -B lab/native/attached.py",
+    "test:lite": "python3 -B tools/test_lite.py && python3 -B tools/macos.py lite-check",
     "test:links": "python3 -B -m unittest discover -s lab/links && python3 -B -m unittest discover -s lab/native"
   },
   "devDependencies": {
