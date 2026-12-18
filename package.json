@@ -11,6 +11,8 @@
     "types": "tsc --noEmit",
     "build": "node scripts/build.mjs",
     "package": "node scripts/package.mjs",
+    "package:dev": "node scripts/package.mjs --local-development",
+    "inspect:dev": "node scripts/inspect.mjs --local-development",
     "smoke": "node scripts/smoke.mjs",
     "fetch": "node scripts/fetch.mjs",
     "test:images": "DB_IMAGE_TESTS=1 npm test",

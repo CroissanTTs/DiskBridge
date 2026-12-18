@@ -1,8 +1,20 @@
 // Build on an Apple Silicon Mac with Xcode command line tools installed.
 import './build.mjs'
+import { distribution } from './distribution.ts'
 import { Resvg } from '@resvg/resvg-js'
 import { execFileSync } from 'node:child_process'
-import { mkdir, mkdtemp, copyFile, unlink, rm, readFile, writeFile, rename, stat } from 'node:fs/promises'
+import {
+  chmod,
+  mkdir,
+  mkdtemp,
+  copyFile,
+  unlink,
+  rm,
+  readFile,
+  writeFile,
+  rename,
+  stat,
+} from 'node:fs/promises'
 import { existsSync } from 'node:fs'
 import { resolve, join } from 'node:path'
 import { createHash } from 'node:crypto'
@@ -16,7 +28,9 @@ import { targets, cache, zipName, ensure, sha } from './runtime.mjs'
 assert.equal(process.platform, 'darwin', '请在 macOS 构建')
 const run = (cmd, args, where = process.cwd()) => execFileSync(cmd, args, { cwd: where, stdio: 'inherit' })
 const version = JSON.parse(await readFile('package.json', 'utf8')).version
-const out = resolve('dist')
+const mode = distribution(process.argv.slice(2))
+const out = mode.output
+if (!mode.development) await mkdir(resolve('.work'), { recursive: true })
 const stage = await mkdtemp(join(cache, 'bundle-'))
 const publish = join(stage, 'dist')
 await mkdir(publish)
@@ -148,7 +162,37 @@ async function apple(app, desktop, res, hash) {
   run('python3', ['-B', 'tools/macos.py', 'embed', app])
   run('/usr/bin/codesign', ['--verify', '--deep', '--strict', app])
 }
+// Keep upstream Electron intact. DiskBridge is loaded as an external archive,
+// never as a replacement for the native FSKit host or its provisioning profile.
+async function macFiles(t) {
+  await ensure(t)
+  const label = 'DiskBridge-' + version + '-' + mode.mac
+  const dir = join(stage, label)
+  const runtime = join(dir, '.runtime')
+  await mkdir(runtime, { recursive: true })
+  run('ditto', ['-x', '-k', join(cache, zipName(t)), runtime])
+  await createPackage(resolve('build/app'), join(runtime, 'app.asar'))
+  await copyFile(join(cache, t.file), join(runtime, t.file))
+  await chmod(join(runtime, t.file), 0o755)
+  await copyFile('LICENSE', join(dir, 'LICENSE.txt'))
+  await copyFile('assets/restic-LICENSE.txt', join(dir, 'restic-LICENSE.txt'))
+  await copyFile(join(stage, 'THIRD_PARTY.txt'), join(dir, 'THIRD_PARTY.txt'))
+  await copyFile('docs/文件工具.txt', join(dir, '开始使用.txt'))
+  const launcher = join(dir, '启动盘桥.command')
+  await copyFile('scripts/files.command', launcher)
+  await chmod(launcher, 0o755)
+  const lines = []
+  for (const rel of ['app.asar', t.file, 'Electron.app/Contents/MacOS/Electron']) {
+    lines.push((await sha(join(runtime, rel))) + '  .runtime/' + rel)
+  }
+  await writeFile(join(dir, 'SHA256SUMS.txt'), lines.join('\n') + '\n')
+  const zip = join(publish, label + '.zip')
+  run('ditto', ['-c', '-k', '--norsrc', '--keepParent', dir, zip])
+  console.log(label, Math.round((await stat(zip)).size / 1048576) + ' MiB')
+  return (await sha(zip)) + '  ' + label + '.zip'
+}
 async function bundle(t) {
+  if (t.platform === 'darwin-arm64' && !mode.development) return macFiles(t)
   await ensure(t)
   const mac = t.platform.startsWith('darwin'),
     label = 'DiskBridge-' + version + '-' + t.name
@@ -171,8 +215,8 @@ async function bundle(t) {
   await copyFile('LICENSE', join(res, 'DiskBridge-LICENSE.txt'))
   await copyFile('assets/restic-LICENSE.txt', join(res, 'restic-LICENSE.txt'))
   await copyFile(join(stage, 'THIRD_PARTY.txt'), join(res, 'THIRD_PARTY.txt'))
-  await stat('docs/开始使用.txt')
-  await copyFile('docs/开始使用.txt', join(mac ? res : folder, '开始使用.txt'))
+  const guide = mode.development ? 'docs/开始使用.txt' : 'docs/文件工具.txt'
+  await copyFile(guide, join(mac ? res : folder, '开始使用.txt'))
   await unlink(join(res, 'default_app.asar'))
   if (mac) await apple(folder, desktop, res, hash)
   else await windows(folder, hash)
@@ -192,13 +236,14 @@ async function bundle(t) {
   return checksum.join('\n')
 }
 try {
-  await icons()
+  if (mode.development) await icons()
   await notices()
   const hashes = []
   for (const t of targets) hashes.push(await bundle(t))
   await writeFile(join(publish, 'SHA256SUMS.txt'), hashes.join('\n') + '\n')
   // Replace only an earlier distribution produced by this script.
   if (existsSync(out)) {
+    if (!mode.development) throw new Error('请保留已有的 .work/public，改用干净目录打包')
     const previous = join(out, 'SHA256SUMS.txt')
     if (!existsSync(previous) || !(await readFile(previous, 'utf8')).includes('  DiskBridge-'))
       throw new Error('输出位置已存在，请检查 dist 目录')
@@ -216,7 +261,7 @@ try {
   }
   try {
     await rename(publish, out)
-    run(process.execPath, ['scripts/inspect.mjs'])
+    run(process.execPath, ['scripts/inspect.mjs', ...process.argv.slice(2)])
   } catch (e) {
     if (existsSync(out)) await rename(out, join(stage, 'failed'))
     if (existsSync(join(stage, 'previous'))) await rename(join(stage, 'previous'), out)

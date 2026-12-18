@@ -180,11 +180,20 @@ try {
   await show('盘桥 NTFS')
   await show('Windows 电脑上的 APFS')
   assert.equal(await page.getByText(/盘屿|Volisle/i).count(), 0)
-  assert.equal(await button('打开文件系统扩展').count(), 1)
+  assert.equal(await page.getByText(/GitHub 文件工具包不含 NTFS 驱动/).count(), 1)
+  assert.equal(await button('打开文件系统扩展').count(), 0)
   assert.equal(await button('打开驱动管理器').count(), 0)
-  assert.equal(await page.evaluate(async () => {
-    try {await window.bridge.checkInstaller('mac'); return false} catch {return true}
-  }), true)
+  assert.equal(
+    await page.evaluate(async () => {
+      try {
+        await window.bridge.checkInstaller('mac')
+        return false
+      } catch {
+        return true
+      }
+    }),
+    true,
+  )
   await image('settings')
   await app.evaluate(({ dialog }, p) => {
     dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [p] })
@@ -344,6 +353,8 @@ try {
   await click('知道了')
   await click('驱动与设置')
   await show('已启用')
+  assert.equal(await button('打开文件系统扩展').count(), 1)
+  assert.equal(await page.getByText(/GitHub 文件工具包不含 NTFS 驱动/).count(), 0)
   await image('mac-settings')
   assert.equal(await button('打开驱动管理器').count(), 0)
   console.log('PASS  盘桥内置扩展状态、单卷授权与撤销、隔离模式阻止真实设备操作')

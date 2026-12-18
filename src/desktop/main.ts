@@ -370,7 +370,7 @@ function create() {
       nodeIntegration: false,
       webSecurity: true,
       spellcheck: false,
-      devTools: !app.isPackaged,
+      devTools: qa,
       backgroundThrottling: !isolated,
     },
   })
