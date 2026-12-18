@@ -34,7 +34,46 @@ struct Capture:Witness {
     void confirm() override {CHECK(disk.sealed && disk.barriers>=2);disk.sealed=false;++acks;}
 };
 
+struct HashCheck:Witness {
+    Mock& disk;
+    bool prepared=false,confirmed=false;
+    explicit HashCheck(Mock& d):disk(d){}
+    void prepare(const Pages& edits,const Receipts& payload,const Releases&) override {
+        CHECK(!prepared && !edits.empty() && payload.size()==1 && disk.barriers==1);
+        auto& r=payload.front();
+        CHECK(r.base==12288 && r.end()==disk.content.size());
+        for(size_t i=0;i<r.hashes.size();++i)
+            CHECK(r.hashes[i]==digest(slice(disk.content,r.base+i*pageBytes,pageBytes)));
+        disk.sealed=prepared=true;
+    }
+    void confirm() override {CHECK(prepared && disk.barriers==2);confirmed=true;}
+};
+void exactReceipts() {
+    Bytes page(pageBytes,25);
+    std::array<Digest,2> out{};
+    REJECT(EINVAL,digestPages(page,out));
+    REJECT(EINVAL,digestPages(View(page).first(pageBytes-1),std::span(out).first(1)));
+    digestPages(page,std::span(out).first(1));
+    CHECK(out[0]==digest(page));
+    for(size_t n:{1,31,32,33,63,64,65,71,97,255,1023,4096}){
+        Mock disk;
+        disk.content.resize(12288+n*pageBytes);
+        HashCheck log(disk);
+        Stage s(disk,log);
+        Bytes bytes(n*pageBytes+19);
+        for(size_t i=0;i<bytes.size();++i)bytes[i]=uint8_t(i^((i/pageBytes)*7)^(i>>16));
+        s.start();
+        s.write(0,Bytes{67});
+        s.fresh(12288,View(bytes).subspan(19));
+        s.accept();
+        std::fill(bytes.begin(),bytes.end(),0);
+        s.flush();
+        CHECK(log.confirmed);
+    }
+}
+
 int main(){
+    exactReceipts();
     for(int fault=0;fault<3;++fault){
         Mock disk;Capture witness(disk);Stage s(disk,witness);
         REJECT(EPERM,s.write(5,Bytes{3}));

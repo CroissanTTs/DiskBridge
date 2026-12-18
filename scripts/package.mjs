@@ -101,7 +101,7 @@ async function apple(app, desktop, res, hash) {
     CFBundleDisplayName: '盘桥文件保护',
     CFBundleExecutable: 'DiskBridgeTools',
     CFBundleShortVersionString: version,
-    CFBundleVersion: '36',
+    CFBundleVersion: '37',
     CFBundleIconFile: 'DiskBridge.icns',
     LSApplicationCategoryType: 'public.app-category.utilities',
     NSRemovableVolumesUsageDescription: '查看您选择的移动硬盘文件，并执行复制、核对、版本备份或恢复。',
