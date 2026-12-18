@@ -1,0 +1,98 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="614" viewBox="0 0 1024 614" role="img" aria-labelledby="title description">
+<title id="title">32 MiB 连续覆盖写的逐轮耗时</title>
+<desc id="description">同一外置 SSD 上各 6 轮。盘桥 NTFS 第 36 版每轮 57.45 至 64.42 毫秒，原生 APFS 每轮 28.57 至 38.15 毫秒。</desc>
+<rect width="1024" height="614" rx="17" fill="#f7fafc"/>
+<g font-family="Helvetica Neue, PingFang SC, Noto Sans CJK SC, Microsoft YaHei, sans-serif">
+<text x="35" y="45" font-weight="700" font-size="27" fill="#142944" text-anchor="start">32 MiB  连续覆盖写</text>
+<text x="988" y="43" font-weight="500" font-size="16" fill="#405775" text-anchor="end">单轮耗时（毫秒）   ·   越短越快</text>
+<rect x="36.000" y="70" width="16.000" height="16" fill="#1166a0"/>
+<text x="61" y="84" font-weight="500" font-size="16" fill="#243d56" text-anchor="start">提交写入 pwrite</text>
+<rect x="241.000" y="70" width="16.000" height="16" fill="#dc7635"/>
+<text x="266" y="84" font-weight="500" font-size="16" fill="#243d56" text-anchor="start">fsync</text>
+<rect x="370.000" y="70" width="16.000" height="16" fill="#1b9786"/>
+<text x="395" y="84" font-weight="500" font-size="16" fill="#243d56" text-anchor="start">完整同步 F_FULLFSYNC 与关闭</text>
+<text x="985" y="84" font-weight="400" font-size="15" fill="#48617d" text-anchor="end">40 Gb/s   ·   4 MiB / 请求</text>
+<rect x="162.000" y="134" width="1.000" height="406" fill="#d7e2ed"/>
+<text x="162.0" y="124" font-weight="400" font-size="14" fill="#48617d" text-anchor="middle">0</text>
+<rect x="269.000" y="134" width="1.000" height="406" fill="#d7e2ed"/>
+<text x="269.0" y="124" font-weight="400" font-size="14" fill="#48617d" text-anchor="middle">10</text>
+<rect x="376.000" y="134" width="1.000" height="406" fill="#d7e2ed"/>
+<text x="376.0" y="124" font-weight="400" font-size="14" fill="#48617d" text-anchor="middle">20</text>
+<rect x="483.000" y="134" width="1.000" height="406" fill="#d7e2ed"/>
+<text x="483.0" y="124" font-weight="400" font-size="14" fill="#48617d" text-anchor="middle">30</text>
+<rect x="590.000" y="134" width="1.000" height="406" fill="#d7e2ed"/>
+<text x="590.0" y="124" font-weight="400" font-size="14" fill="#48617d" text-anchor="middle">40</text>
+<rect x="697.000" y="134" width="1.000" height="406" fill="#d7e2ed"/>
+<text x="697.0" y="124" font-weight="400" font-size="14" fill="#48617d" text-anchor="middle">50</text>
+<rect x="804.000" y="134" width="1.000" height="406" fill="#d7e2ed"/>
+<text x="804.0" y="124" font-weight="400" font-size="14" fill="#48617d" text-anchor="middle">60</text>
+<rect x="911.000" y="134" width="1.000" height="406" fill="#d7e2ed"/>
+<text x="911.0" y="124" font-weight="400" font-size="14" fill="#48617d" text-anchor="middle">70</text>
+<text x="967" y="124" font-weight="500" font-size="15" fill="#48617d" text-anchor="middle">合计</text>
+<rect x="33.000" y="337" width="957.000" height="1" fill="#d6e0eb"/>
+<text x="34" y="210" font-weight="700" font-size="21" fill="#122e4b" text-anchor="start">NTFS</text>
+<text x="34" y="235" font-weight="400" font-size="15" fill="#556777" text-anchor="start">盘桥 36</text>
+<text x="141" y="155" font-weight="400" font-size="15" fill="#39536e" text-anchor="middle">1</text>
+<rect x="162.000" y="140" width="493.507" height="18" fill="#1166a0"/>
+<rect x="655.507" y="140" width="168.449" height="18" fill="#dc7635"/>
+<rect x="823.956" y="140" width="12.406" height="18" fill="#1b9786"/>
+<text x="989" y="155" font-weight="600" font-size="16" fill="#193957" text-anchor="end">63.02</text>
+<text x="141" y="186" font-weight="400" font-size="15" fill="#39536e" text-anchor="middle">2</text>
+<rect x="162.000" y="171" width="508.730" height="18" fill="#1166a0"/>
+<rect x="670.730" y="171" width="146.938" height="18" fill="#dc7635"/>
+<rect x="817.668" y="171" width="13.884" height="18" fill="#1b9786"/>
+<text x="989" y="186" font-weight="600" font-size="16" fill="#193957" text-anchor="end">62.57</text>
+<text x="141" y="217" font-weight="400" font-size="15" fill="#39536e" text-anchor="middle">3</text>
+<rect x="162.000" y="202" width="471.523" height="18" fill="#1166a0"/>
+<rect x="633.523" y="202" width="148.369" height="18" fill="#dc7635"/>
+<rect x="781.892" y="202" width="12.857" height="18" fill="#1b9786"/>
+<text x="989" y="217" font-weight="600" font-size="16" fill="#193957" text-anchor="end">59.14</text>
+<text x="141" y="248" font-weight="400" font-size="15" fill="#39536e" text-anchor="middle">4</text>
+<rect x="162.000" y="233" width="508.500" height="18" fill="#1166a0"/>
+<rect x="670.500" y="233" width="136.573" height="18" fill="#dc7635"/>
+<rect x="807.072" y="233" width="44.177" height="18" fill="#1b9786"/>
+<text x="989" y="248" font-weight="600" font-size="16" fill="#193957" text-anchor="end">64.42</text>
+<text x="141" y="279" font-weight="400" font-size="15" fill="#39536e" text-anchor="middle">5</text>
+<rect x="162.000" y="264" width="517.206" height="18" fill="#1166a0"/>
+<rect x="679.206" y="264" width="146.605" height="18" fill="#dc7635"/>
+<rect x="825.811" y="264" width="13.197" height="18" fill="#1b9786"/>
+<text x="989" y="279" font-weight="600" font-size="16" fill="#193957" text-anchor="end">63.27</text>
+<text x="141" y="310" font-weight="400" font-size="15" fill="#39536e" text-anchor="middle">6</text>
+<rect x="162.000" y="295" width="467.775" height="18" fill="#1166a0"/>
+<rect x="629.775" y="295" width="133.552" height="18" fill="#dc7635"/>
+<rect x="763.327" y="295" width="13.441" height="18" fill="#1b9786"/>
+<text x="989" y="310" font-weight="600" font-size="16" fill="#193957" text-anchor="end">57.45</text>
+<text x="34" y="423" font-weight="700" font-size="21" fill="#122e4b" text-anchor="start">APFS</text>
+<text x="34" y="448" font-weight="400" font-size="15" fill="#556777" text-anchor="start">系统原生</text>
+<text x="141" y="368" font-weight="400" font-size="15" fill="#39536e" text-anchor="middle">1</text>
+<rect x="162.000" y="353" width="331.121" height="18" fill="#1166a0"/>
+<rect x="493.121" y="353" width="0.216" height="18" fill="#dc7635"/>
+<rect x="493.338" y="353" width="76.887" height="18" fill="#1b9786"/>
+<text x="989" y="368" font-weight="600" font-size="16" fill="#193957" text-anchor="end">38.15</text>
+<text x="141" y="399" font-weight="400" font-size="15" fill="#39536e" text-anchor="middle">2</text>
+<rect x="162.000" y="384" width="295.331" height="18" fill="#1166a0"/>
+<rect x="457.331" y="384" width="0.215" height="18" fill="#dc7635"/>
+<rect x="457.546" y="384" width="41.689" height="18" fill="#1b9786"/>
+<text x="989" y="399" font-weight="600" font-size="16" fill="#193957" text-anchor="end">31.52</text>
+<text x="141" y="430" font-weight="400" font-size="15" fill="#39536e" text-anchor="middle">3</text>
+<rect x="162.000" y="415" width="314.870" height="18" fill="#1166a0"/>
+<rect x="476.870" y="415" width="0.268" height="18" fill="#dc7635"/>
+<rect x="477.138" y="415" width="51.046" height="18" fill="#1b9786"/>
+<text x="989" y="430" font-weight="600" font-size="16" fill="#193957" text-anchor="end">34.22</text>
+<text x="141" y="461" font-weight="400" font-size="15" fill="#39536e" text-anchor="middle">4</text>
+<rect x="162.000" y="446" width="320.251" height="18" fill="#1166a0"/>
+<rect x="482.251" y="446" width="0.149" height="18" fill="#dc7635"/>
+<rect x="482.400" y="446" width="64.423" height="18" fill="#1b9786"/>
+<text x="989" y="461" font-weight="600" font-size="16" fill="#193957" text-anchor="end">35.96</text>
+<text x="141" y="492" font-weight="400" font-size="15" fill="#39536e" text-anchor="middle">5</text>
+<rect x="162.000" y="477" width="307.173" height="18" fill="#1166a0"/>
+<rect x="469.173" y="477" width="0.183" height="18" fill="#dc7635"/>
+<rect x="469.356" y="477" width="47.215" height="18" fill="#1b9786"/>
+<text x="989" y="492" font-weight="600" font-size="16" fill="#193957" text-anchor="end">33.14</text>
+<text x="141" y="523" font-weight="400" font-size="15" fill="#39536e" text-anchor="middle">6</text>
+<rect x="162.000" y="508" width="243.857" height="18" fill="#1166a0"/>
+<rect x="405.857" y="508" width="0.103" height="18" fill="#dc7635"/>
+<rect x="405.960" y="508" width="61.784" height="18" fill="#1b9786"/>
+<text x="989" y="523" font-weight="600" font-size="16" fill="#193957" text-anchor="end">28.57</text>
+<text x="34" y="578" font-weight="400" font-size="16" fill="#405775" text-anchor="start">同一块 256 GB NVMe SSD，打开原文件后按偏移覆盖。每轮同步、关闭、重新打开并核对内容。</text>
+</g></svg>
