@@ -1,0 +1,4 @@
+module DiskBridgeCore {
+    header "db_bridge.h"
+    export *
+}

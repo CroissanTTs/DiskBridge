@@ -1,0 +1,554 @@
+// SPDX-License-Identifier: MIT
+#include "ledger.hpp"
+#include "pool.hpp"
+#include <CommonCrypto/CommonHMAC.h>
+#include <cstdlib>
+#include <cstdio>
+#include <dirent.h>
+#include <fcntl.h>
+#include <sys/file.h>
+#include <sys/stat.h>
+#include <unistd.h>
+#include <utility>
+
+namespace db {
+namespace {
+constexpr U64 frameLimit=160*1024*1024;
+struct Handle {
+    int fd=-1;
+    explicit Handle(int num=-1):fd(num){}
+    ~Handle(){if(fd>=0)close(fd);}
+    Handle(const Handle&)=delete;
+    Handle& operator=(const Handle&)=delete;
+    Handle(Handle&& from)noexcept:fd(std::exchange(from.fd,-1)){}
+    Handle& operator=(Handle&& from) noexcept {
+        if(fd>=0)close(fd);
+        fd=std::exchange(from.fd,-1);return *this;
+    }
+    void persist() const {
+        if(fcntl(fd,F_FULLFSYNC)<0)fail(errno,"cannot durably synchronize journal");
+    }
+    struct stat info(bool directory)const{
+        struct stat st{};
+        if(fstat(fd,&st)<0)fail(errno,"cannot identify journal object");
+        check(st.st_uid==geteuid() && !(st.st_mode&077) &&
+              (directory ? S_ISDIR(st.st_mode) : (S_ISREG(st.st_mode) && st.st_nlink==1)),
+              EACCES,"private local journal required");
+        return st;
+    }
+};
+Handle openDirectory(int parent,const char* path,bool create) {
+    if(create && mkdirat(parent,path,0700)<0 && errno!=EEXIST)fail(errno,"cannot create journal directory");
+    Handle handle(openat(parent,path,O_DIRECTORY|O_RDONLY|O_CLOEXEC|O_NOFOLLOW));
+    if(handle.fd<0)fail(errno,"cannot open journal directory");
+    handle.info(true);
+    return handle;
+}
+Handle ordinary(int parent,const char* name,int mode) {
+    Handle h(openat(parent,name,mode|O_CLOEXEC|O_NOFOLLOW|O_NONBLOCK,0600));
+    if(h.fd<0)fail(errno,"journal file unavailable");
+    h.info(false);
+    return h;
+}
+bool exists(int dir,const char* name) {
+    struct stat st{};
+    if(fstatat(dir,name,&st,AT_SYMLINK_NOFOLLOW)==0)return true;
+    if(errno!=ENOENT)fail(errno,"cannot inspect recovery file");
+    return false;
+}
+void removeFile(int dir,const char* name) {
+    if(!exists(dir,name))return;
+    (void)ordinary(dir,name,O_RDONLY);
+    if(unlinkat(dir,name,0)<0)fail(errno,"cannot retire journal entry");
+}
+void publish(int dir,const char* from,const char* to) {
+    if(renameatx_np(dir,from,dir,to,RENAME_EXCL)<0)fail(errno,"cannot publish recovery entry");
+}
+void saveFrame(Handle& dir,const char* name,View bytes) {
+    auto h=ordinary(dir.fd,"building",O_WRONLY|O_CREAT|O_EXCL);
+    while(!bytes.empty()){
+        auto n=write(h.fd,bytes.data(),bytes.size());
+        if(n<0 && errno==EINTR)continue;
+        if(n<=0)fail(n?errno:EIO,"short journal write");
+        bytes=bytes.subspan(U64(n));
+    }
+    h.persist();
+    publish(dir.fd,"building",name);
+    dir.persist();
+}
+Bytes loadFile(int dir,const char* name,U64 limit) {
+    auto h=ordinary(dir,name,O_RDONLY);
+    auto length=h.info(false).st_size;
+    check(length>=0 && U64(length)<=limit,EIO,"invalid journal size");
+    Bytes bytes{ };
+    bytes.resize(U64(length));
+    size_t used=0;
+    while(used<bytes.size()){
+        auto n=read(h.fd,bytes.data()+used,bytes.size()-used);
+        if(n<0 && errno==EINTR)continue;
+        if(n<=0)fail(EIO,"short journal read");
+        used+=U64(n);
+    }
+    return bytes;
+}
+Digest authenticate(const Digest& secret,View content) {
+    Digest result;
+    CCHmac(kCCHmacAlgSHA256,secret.data(),secret.size(),content.data(),content.size(),result.data());
+    return result;
+}
+std::string stamp(U64 n) {
+    std::array<char,24> buf{};
+    snprintf(buf.data(),buf.size(),"b%016llx",static_cast<unsigned long long>(n));
+    return buf.data();
+}
+std::string hex(View hash) {
+    std::string out;
+    constexpr std::string_view nums="0123456789abcdef";
+    for(auto c:hash){out+=nums[c>>4];out+=nums[c&15];}
+    return out;
+}
+std::vector<std::string> members(int fd) {
+    auto d=openDirectory(fd,".",false);
+    auto p=fdopendir(d.fd);
+    if(!p)fail(errno,"cannot enumerate journal");
+    d.fd=-1;
+    std::unique_ptr<DIR,int(*)(DIR*)> closeDir(p,closedir);
+    std::vector<std::string> names;
+    for(;;) {
+        errno=0;
+        auto e=readdir(p);
+        if(!e){if(errno)fail(errno,"error listing journal");break;}
+        std::string name(e->d_name);
+        if(name!="." && name!="..")names.push_back(std::move(name));
+        check(names.size()<=65536,EFBIG,"journal session too large");
+    }
+    std::sort(names.begin(),names.end());
+    return names;
+}
+
+struct Batch {
+    Pages pages;
+    Receipts issued;
+    Releases freed;
+    Digest mac{};
+};
+void tack(Bytes& b,View bytes) {
+    check(within(frameLimit,b.size(),bytes.size()),EFBIG,"transaction too large");
+    b.insert(b.end(),bytes.begin(),bytes.end());
+}
+void number(Bytes& b,U64 n) {
+    auto pos=b.size();
+    b.resize(pos+8);
+    put64(b,pos,n);
+}
+
+struct Input {
+    View raw;
+    View take(U64 n){
+        auto part=slice(raw,0,n);
+        raw=raw.subspan(n);
+        return part;
+    }
+    U64 next(){return read64(take(8),0);}
+};
+struct BaseView:Media {
+    Media& disk;
+    const Pages& pages;
+    BaseView(Media& d,const Pages& p):disk(d),pages(p){}
+    U64 capacity()const override{return disk.capacity();}
+    void read(U64 start,Out out)override {
+        disk.read(start,out);
+        U64 end=start+out.size();
+        for(auto it=pages.lower_bound(start-start%pageBytes);it!=pages.end() && it->first<end;++it){
+            auto base=it->first;
+            auto l=std::max(base,start),h=std::min(base+pageBytes,end);
+            copyIn(out,l-start,slice(it->second.before,l-base,h-l));
+        }
+    }
+};
+// Disjoint intervals keep long sequential copies compact. A replacement
+// must preserve the digest of *both* surviving neighbours of a hole.
+struct Expectations {
+    std::map<U64,Receipt> ranges;
+    U64 count=0;
+    void split(U64 at) {
+        auto next=ranges.upper_bound(at);
+        if(next==ranges.begin())return;
+        auto& r=std::prev(next)->second;
+        if(r.base==at || r.end()<=at)return;
+        auto n=(at-r.base)/pageBytes;
+        Receipt tail{at,{r.hashes.begin()+std::ptrdiff_t(n),r.hashes.end()}};
+        r.hashes.resize(n);
+        ranges.emplace_hint(next,at,std::move(tail));
+    }
+    void erase(U64 base,U64 end) {
+        if(ranges.empty() || ranges.rbegin()->second.end()<=base)return;
+        split(base);split(end);
+        auto first=ranges.lower_bound(base),last=ranges.lower_bound(end);
+        for(auto it=first;it!=last;++it)count-=it->second.hashes.size();
+        ranges.erase(first,last);
+    }
+    void insert(Receipt r) {
+        erase(r.base,r.end());
+        count=add(count,r.hashes.size());
+        ranges.emplace_hint(ranges.lower_bound(r.base),r.base,std::move(r));
+    }
+    bool contains(U64 pos)const{
+        auto next=ranges.upper_bound(pos);
+        return next!=ranges.begin() && std::prev(next)->second.end()>pos;
+    }
+    U64 size()const{return count;}
+};
+void account(Expectations& expected,const Batch& b){
+    for(auto& r:b.issued)expected.insert(r);
+    for(auto& [pos,p]:b.pages)expected.insert({pos,{digest(p.after)}});
+    for(auto f:b.freed)expected.erase(f.base,f.base+f.length);
+    check(expected.size()<=4*1024*1024 && expected.ranges.size()<=1048576,
+          EFBIG,"recovery verification exceeds bound");
+}
+void validate(Media& media,const Expectations& expected) {
+    constexpr U64 chunk=1024*1024;
+    Bytes scratch(chunk);
+    for(auto it=expected.ranges.begin();it!=expected.ranges.end();){
+        auto start=it->first,end=it->second.end();
+        auto next=std::next(it);
+        while(next!=expected.ranges.end() && next->first==end){
+            end=next->second.end();
+            ++next;
+        }
+        U64 loaded=start;
+        for(;it!=next;++it){
+            auto pos=it->first;
+            for(auto& hash:it->second.hashes){
+                if(pos==loaded){
+                    U64 n=std::min(chunk,end-pos);
+                    media.readFile(pos,Out(scratch).first(n),end);
+                    loaded+=n;
+                }
+                check(digest(slice(scratch,(pos-start)%chunk,pageBytes))==hash,
+                      EIO,"committed data changed, preserve evidence");
+                pos+=pageBytes;
+            }
+        }
+    }
+}
+
+void checkTorn(Media& raw,const Pages& pending){
+    Page observed;
+    for(auto& [base,p]:pending){
+        raw.read(base,observed);
+        for(U64 at=0;at<pageBytes;at+=512) {
+            auto now=slice(observed,at,512);
+            check(same(now,slice(p.before,at,512)) || same(now,slice(p.after,at,512)),
+                  EIO,"unrecognized sector; manual review required");
+        }
+    }
+}
+} // namespace
+
+struct Ledger::Impl {
+    Media& disk;
+    Handle root,home,lease,dir;
+    Digest key{},volume{},tip{},next{},lastParent{};
+    U64 sequence=0,recorded=0,receipts=0;
+    bool prepared=false,loaded=false,adopt=false;
+    std::string path;
+    explicit Impl(const std::string& local,Media& drive,bool preview=false):disk(drive),path(local) {
+        check(!local.empty() && local[0]=='/' && local.find('\0')==std::string::npos,EINVAL,"invalid log path");
+        root=openDirectory(AT_FDCWD,local.c_str(),false);
+        auto identifier=disk.get(0,512);
+        (void)Geometry::from(identifier,disk.capacity());
+        number(identifier,disk.capacity());
+        volume=digest(identifier);
+        if(preview){
+            home=openDirectory(root.fd,hex(volume).c_str(),false);
+            lease=ordinary(home.fd,"lease",O_RDONLY);
+            if(flock(lease.fd,LOCK_NB|LOCK_SH)<0)fail(EBUSY,"journal is in use");
+            auto bytes=loadFile(home.fd,"key",32);
+            check(bytes.size()==32,EIO,"invalid recovery key");
+            copyIn(key,0,bytes);
+            dir=openDirectory(home.fd,"session",false);
+            return;
+        }
+        home=openDirectory(root.fd,hex(volume).c_str(),true);
+        root.persist();
+        lease=ordinary(home.fd,"lease",O_RDWR|O_CREAT);
+        if(flock(lease.fd,LOCK_NB|LOCK_EX)<0)fail(EBUSY,"another instance owns this volume");
+        if(!exists(home.fd,"key")) {
+            check(!exists(home.fd,"session") && !exists(home.fd,"finished") && !exists(home.fd,"rotation"),EIO,"missing recovery key");
+            removeFile(home.fd,"building");
+            arc4random_buf(key.data(),key.size());
+            saveFrame(home,"key",key);
+        }else{
+            auto bytes=loadFile(home.fd,"key",32);
+            check(bytes.size()==32,EIO,"invalid recovery key");
+            copyIn(key,0,bytes);
+        }
+        if(exists(home.fd,"rotation")) {
+            check(exists(home.fd,"session"),EIO,"missing active journal during rotation");
+            tidy("rotation");
+        }
+        tidy();
+        openSession();
+    }
+    ~Impl(){volatile auto* p=key.data();for(size_t i=0;i<key.size();++i)p[i]=0;}
+    void openSession(){
+        dir=openDirectory(home.fd,"session",true);
+        home.persist();
+    }
+    void bound()const {
+        auto reopened=openDirectory(AT_FDCWD,path.c_str(),false);
+        auto expectedHome=openDirectory(reopened.fd,hex(volume).c_str(),false);
+        auto expectedDir=openDirectory(expectedHome.fd,"session",false);
+        auto a=dir.info(true),b=expectedDir.info(true);
+        check(a.st_dev==b.st_dev && a.st_ino==b.st_ino && same(loadFile(home.fd,"key",32),key),
+              EIO,"recovery directory changed");
+    }
+    void tidy(const char* folder="finished"){
+        if(!exists(home.fd,folder))return;
+        auto old=openDirectory(home.fd,folder,false);
+        for(auto& name:members(old.fd)){
+            if(name=="building" && std::string_view(folder)=="rotation"){
+                removeFile(old.fd,"building");continue;
+            }
+            check(name.size()==17 && name[0]=='b' && name.find_first_not_of("0123456789abcdef")==std::string::npos,
+                  EIO,"unexpected recovery content");
+            removeFile(old.fd,name.c_str());
+        }
+        if(unlinkat(home.fd,folder,AT_REMOVEDIR)<0)fail(errno,"journal cleanup failed");
+        home.persist();
+    }
+    void retire(){
+        bound();
+        check(!prepared,EIO,"active journal");
+        publish(home.fd,"session","finished");
+        home.persist();
+        dir=Handle{};
+        sequence=0;recorded=0;receipts=0;tip={};adopt=false;
+        tidy();
+    }
+    Batch parse(const char* name,U64 seq,const Digest& prev)const {
+        auto wire=loadFile(dir.fd,name,frameLimit);
+        check(wire.size()>=136,EIO,"short journal header");
+        auto body=View(wire).first(wire.size()-32);
+        auto mac=authenticate(key,body);
+        check(same(View(wire).last(32),mac),EIO,"journal authentication failed");
+        Input input{body};
+        check(has(input.take(8),0,"DBWAL001") && same(input.take(32),volume) &&
+              input.next()==seq && same(input.take(32),prev),EIO,"journal identity or sequence changed");
+        auto edits=input.next(),streams=input.next(),freeCount=input.next();
+        check(edits && edits<=16384 && streams<=16384 && freeCount<=131072,EIO,"journal count out of bounds");
+        Batch batch;
+        batch.mac=mac;
+        auto address=[&](U64 base,U64 n){
+            check(n && !(base%pageBytes) && !(n%pageBytes) && within(disk.capacity(),base,n),EIO,"bad logged address");
+        };
+        for(U64 i=0;i<edits;++i) {
+            auto base=input.next();
+            address(base,pageBytes);
+            auto [it,added]=batch.pages.try_emplace(base);
+            check(added,EIO,"duplicate sector in transaction");
+            copyIn(it->second.before,0,input.take(pageBytes));
+            copyIn(it->second.after,0,input.take(pageBytes));
+        }
+        U64 count=0;
+        for(U64 i=0;i<streams;++i) {
+            auto base=input.next(),n=input.next();
+            count=add(count,n);
+            check(count<=81920,EIO,"payload size too large");
+            address(base,mul(n,pageBytes));
+            auto& record=batch.issued.emplace_back(Receipt{base,{}});
+            record.hashes.resize(n);
+            for(auto& h:record.hashes)copyIn(h,0,input.take(32));
+        }
+        for(U64 i=0;i<freeCount;++i){
+            auto base=input.next(),n=input.next();
+            address(base,n);batch.freed.push_back({base,n});
+        }
+        check(input.raw.empty(),EIO,"journal trailing bytes");
+        return batch;
+    }
+    Expectations expectations(U64 count,Digest& last)const {
+        Expectations result;
+        last={};
+        for(U64 i=0;i<count;++i){
+            auto batch=parse(stamp(i).c_str(),i,last);
+            account(result,batch);last=batch.mac;
+        }
+        return result;
+    }
+};
+Ledger::Ledger(const std::string& path,Media& m):state(std::make_unique<Impl>(path,m)){}
+Ledger::~Ledger()=default;
+bool Ledger::ownsDirty() const{return state->adopt;}
+bool Ledger::hasHistory() const {
+    return state->dir.fd>=0 && !members(state->dir.fd).empty();
+}
+bool Ledger::review(const std::string& root,Media& raw){
+    Impl log(root,raw,true);
+    auto proof=examine(log,false);
+    return proof.adoptDirty || exists(log.dir.fd,"pending");
+}
+Recovery Ledger::recover(){return examine(*state,true);}
+Recovery Ledger::examine(Impl& s,bool apply){
+    check(!s.loaded,EBUSY,"journal already opened");
+    s.bound();
+    // An unpublished scratch file has never authorized a device write.
+    if(apply)removeFile(s.dir.fd,"building");
+    auto files=members(s.dir.fd);
+    if(!apply)std::erase(files,"building");
+    bool pending=!files.empty() && files.back()=="pending";
+    if(pending)files.pop_back();
+    for(size_t i=0;i<files.size();++i)check(files[i]==stamp(i),EIO,"missing recovery batch");
+    Recovery result;
+    s.sequence=files.size();
+    for(auto& name:files) {
+        auto frame=ordinary(s.dir.fd,name.c_str(),O_RDONLY);
+        s.recorded=add(s.recorded,U64(frame.info(false).st_size));
+    }
+    if(pending || s.sequence) {
+        auto expected=s.expectations(s.sequence,s.tip);
+        Batch change;
+        if(pending)change=s.parse("pending",s.sequence,s.tip);
+        checkTorn(s.disk,change.pages);
+        BaseView before(s.disk,change.pages);
+        validate(before,expected);
+        result.verified=expected.size();
+        s.receipts=expected.ranges.size();
+        Inspector checkView(before);
+        U64 marker=translate(checkView.g,checkView.mft.need(dataType),3*checkView.g.record).physical;
+        bool known=s.sequence && expected.contains(marker-marker%pageBytes);
+        (void)audit(checkView,known);
+        s.adopt=known && checkView.dirty();
+        if(!apply){
+            (void)checkView.directory(checkView.slot(5));
+            result.adoptDirty=s.adopt;
+            s.bound();
+            return result;
+        }
+        if(pending){
+            s.bound();
+            for(auto& [address,edit]:change.pages)s.disk.write(address,edit.before);
+            s.disk.sync();
+            for(auto& [address,edit]:change.pages)
+                check(same(s.disk.get(address,pageBytes),edit.before),EIO,"rollback not durable");
+            removeFile(s.dir.fd,"pending");s.dir.persist();
+            result.rolledBack=true;
+        }
+        if(!s.adopt && s.sequence){s.retire();s.openSession();}
+    }
+    s.loaded=true;
+    result.adoptDirty=s.adopt;
+    return result;
+}
+void Ledger::prepare(const Pages& changes,const Receipts& fresh,const Releases& freed) {
+    auto& s=*state;
+    check(s.loaded && s.dir.fd>=0 && !s.prepared && !changes.empty() &&
+          s.sequence<65534 && changes.size()<=16384 && fresh.size()<=16384 &&
+          freed.size()<=131072,EIO,"invalid journal state");
+    s.bound();
+    // At most one final transaction can exceed these soft bounds. Keep
+    // plenty of room for it under the decoder's hard memory limits.
+    if(s.sequence>=1024 || s.recorded>=64*1024*1024 || s.receipts>=200000)checkpoint();
+    Bytes wire(8);
+    U64 total=0;
+    for(auto& r:fresh)total=add(total,r.hashes.size());
+    check(total<=81920,EFBIG,"oversize transaction");
+    wire.reserve(136+changes.size()*(8+pageBytes*2)+total*32+16*(freed.size()+fresh.size()));
+    copyText(wire,0,"DBWAL001");
+    tack(wire,s.volume);
+    number(wire,s.sequence);tack(wire,s.tip);
+    number(wire,changes.size());number(wire,fresh.size());number(wire,freed.size());
+    for(auto& [address,p]:changes) {
+        number(wire,address);tack(wire,p.before);tack(wire,p.after);
+    }
+    for(auto& r:fresh) {
+        number(wire,r.base);number(wire,r.hashes.size());
+        for(auto& hash:r.hashes)tack(wire,hash);
+    }
+    for(auto f:freed){number(wire,f.base);number(wire,f.length);}
+    s.next=authenticate(s.key,wire);
+    tack(wire,s.next);
+    saveFrame(s.dir,"pending",wire);
+    s.recorded=add(s.recorded,wire.size());
+    s.receipts=add(s.receipts,changes.size()+fresh.size()+freed.size());
+    s.prepared=true;
+}
+void Ledger::confirm(){
+    auto& s=*state;
+    check(s.prepared,EIO,"missing prepared batch");
+    s.bound();
+    publish(s.dir.fd,"pending",stamp(s.sequence).c_str());
+    s.dir.persist();
+    s.lastParent=s.tip;s.tip=s.next;++s.sequence;s.prepared=false;
+}
+void Ledger::verifyCommitted(){
+    auto& s=*state;
+    check(s.loaded && !s.prepared && s.sequence,EIO,"incomplete journal");
+    s.bound();
+    Digest last;
+    auto expected=s.expectations(s.sequence,last);
+    check(last==s.tip,EIO,"journal content changed");
+    validate(s.disk,expected);
+}
+void Ledger::checkpoint(){
+    // There is no pending frame here. Validate the previous generation
+    // before swapping the live session with a freshly authenticated anchor.
+    // This operation changes no device bytes. An interruption leaves exactly
+    // one canonical session and potentially a disposable staging directory.
+    verifyCommitted();
+    auto& s=*state;
+    Inspector inspected(s.disk);
+    check(inspected.recognizedState() && inspected.dirty(),EIO,"cannot checkpoint a clean volume");
+    auto& g=inspected.g;
+    U64 first=translate(g,inspected.mft.need(dataType),3*g.record).physical;
+    U64 second=g.mirror*g.cluster+3*g.record;
+    Pages anchors;
+    for(U64 pos:{first,second}) {
+        U64 page=pos-pos%pageBytes;
+        auto& entry=anchors[page];
+        s.disk.read(page,entry.before);
+        entry.after=entry.before;
+    }
+    check(same(slice(anchors.at(first-first%pageBytes).before,first%pageBytes,g.record),
+               slice(anchors.at(second-second%pageBytes).before,second%pageBytes,g.record)),
+          EIO,"cannot checkpoint diverged volume records");
+    Bytes wire(8);
+    copyText(wire,0,"DBWAL001");
+    tack(wire,s.volume);
+    number(wire,0);tack(wire,Digest{});
+    number(wire,anchors.size());number(wire,0);number(wire,0);
+    for(auto& [address,p]:anchors) {
+        number(wire,address);tack(wire,p.before);tack(wire,p.after);
+    }
+    auto mac=authenticate(s.key,wire);
+    tack(wire,mac);
+    check(!exists(s.home.fd,"rotation"),EIO,"unfinished journal rotation");
+    auto next=openDirectory(s.home.fd,"rotation",true);
+    saveFrame(next,stamp(0).c_str(),wire);
+    s.home.persist();
+    s.bound();
+    check(same(loadFile(next.fd,stamp(0).c_str(),frameLimit),wire),EIO,"checkpoint readback failed");
+    if(renameatx_np(s.home.fd,"rotation",s.home.fd,"session",RENAME_SWAP)<0)
+        fail(errno,"cannot activate journal checkpoint");
+    s.home.persist();
+    s.dir=std::move(next);
+    s.lastParent={};s.tip=mac;s.sequence=1;s.recorded=wire.size();
+    s.receipts=anchors.size();
+    s.bound();
+    s.tidy("rotation");
+}
+
+void Ledger::complete(){
+    auto& s=*state;
+    check(s.loaded && !s.prepared && s.sequence,EIO,"unverified close");
+    auto last=s.parse(stamp(s.sequence-1).c_str(),s.sequence-1,
+                      s.sequence>1?s.lastParent:Digest{});
+    Expectations final;
+    account(final,last);
+    validate(s.disk,final);
+    Inspector verified(s.disk);
+    check(last.mac==s.tip && verified.recognizedState() && !verified.dirty(),EIO,"incomplete clean close");
+    s.retire();
+}
+} // namespace db

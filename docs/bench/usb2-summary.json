@@ -1,0 +1,64 @@
+{
+  "environment": {
+    "model": "NVME USB3.2"
+  },
+  "measurements": {
+    "direct": {
+      "order": "NAANANNA",
+      "byDestination": {
+        "NTFS": {
+          "writeMBs": {
+            "median": 28.37945
+          },
+          "readMBs": {
+            "median": 33.4945
+          }
+        },
+        "APFS": {
+          "writeMBs": {
+            "median": 34.8538
+          },
+          "readMBs": {
+            "median": 37.77225
+          }
+        }
+      }
+    },
+    "small": {
+      "order": "ANNANAAN",
+      "byDestination": {
+        "NTFS": {
+          "writeFilesPerSec": {
+            "median": 205.612627
+          },
+          "readFilesPerSec": {
+            "median": 13437.768585
+          }
+        },
+        "APFS": {
+          "writeFilesPerSec": {
+            "median": 3092.962916
+          },
+          "readFilesPerSec": {
+            "median": 68786.366555
+          }
+        }
+      }
+    },
+    "cross": {
+      "order": "ANNA",
+      "byDestination": {
+        "NTFS": {
+          "writeMBs": {
+            "median": 17.24385
+          }
+        },
+        "APFS": {
+          "writeMBs": {
+            "median": 17.3557
+          }
+        }
+      }
+    }
+  }
+}
