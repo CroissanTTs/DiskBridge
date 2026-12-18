@@ -14,6 +14,7 @@
     "package:dev": "node scripts/package.mjs --local-development",
     "inspect:dev": "node scripts/inspect.mjs --local-development",
     "smoke": "node scripts/smoke.mjs",
+    "smoke:menu": "node scripts/window-smoke.mjs",
     "fetch": "node scripts/fetch.mjs",
     "test:images": "DB_IMAGE_TESTS=1 npm test",
     "test:lab": "node scripts/media-lab.ts --large --vault",

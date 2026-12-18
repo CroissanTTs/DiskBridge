@@ -24,6 +24,8 @@ enum MenuModel {
             rows.append(MenuRow(title:title,action:working ? nil:action,symbol:symbol,indent:indent,shortcut:shortcut))
         }
         func separate(){rows.append(MenuRow(title:"",separator:true))}
+        add("打开菜单",.tools,"macwindow",shortcut:"o")
+        separate()
         if failed {add("无法读取设备列表",nil,"exclamationmark.triangle")}
         else if volumes.isEmpty { add(checking ? "正在检查硬盘…":"暂无外接硬盘",nil,"externaldrive") }
         for disk in Set(volumes.map(\.child.whole)).sorted(){
@@ -53,7 +55,6 @@ enum MenuModel {
         }
         let enabled=module.map{$0.enabled && $0.installed && $0.locationMatches && $0.groupAvailable && !$0.otherNTFS} ?? false
         add(enabled ? "盘桥 NTFS 已启用":"文件系统扩展…",.settings,enabled ? "checkmark.shield":"gearshape")
-        add("文件保护与恢复…",.tools,"arrow.triangle.2.circlepath")
         add("刷新设备",.refresh,"arrow.clockwise",shortcut:"r")
         separate()
         add("退出盘桥",.quit,"power",shortcut:"q")
