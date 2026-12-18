@@ -12,6 +12,8 @@ class Ledger final:public Witness {
     struct Impl;
     std::unique_ptr<Impl> state;
     static Recovery examine(Impl&,bool);
+    void rotate(bool automatic);
+    void frame(const Pages&,const Receipts&,const Releases&,Media*);
 public:
     Ledger(const std::string& privateDirectory,Media& raw);
     ~Ledger() override;
@@ -22,6 +24,7 @@ public:
     static bool review(const std::string& privateDirectory,Media& raw);
     Recovery recover();
     void prepare(const Pages&,const Receipts&,const Releases&) override;
+    void protect(Media&,const Pages&,const Receipts&,const Releases&) override;
     void confirm() override;
     void verifyCommitted() override;
     void checkpoint();

@@ -165,10 +165,13 @@ struct Channel::Core {
         if(count && (at<slot(0).base || at>=slot(count-1).end()))finish();
         bool small=result.size()<65536;
         if(!count && !sequential) {
-            // Overlap the first demand read with one block in the same valid run.
-            // Wait for sequential access before filling the rest of the queue.
-            if(leading && result.size()>=block/4 && end-next>=block)
-                extend(next,next+block,false);
+            // The first full-size request can prime a few whole blocks.
+            // Stay inside the initialized run. Smaller probes keep the
+            // single-block limit and seeks never start speculative I/O.
+            if(leading && result.size()>=block/4 && end-next>=block){
+                auto blocks=std::min<U64>(result.size()>=block?3:1,(end-next)/block);
+                extend(next,next+blocks*block,false);
+            }
             stats.misses+=result.size();
             direct(at,result);
             expected=next;readLimit=end;

@@ -36,7 +36,7 @@ struct Artificial:Media{
 };
 int main(){
     {
-        // A large leading read may request at most one extra 1 MiB block.
+        // A 256 KiB leading read may request at most one extra 1 MiB block.
         // Never read beyond an initialized run, or speculate on an isolated seek.
         Artificial sample;
         Channel link(sample,4);
@@ -55,6 +55,28 @@ int main(){
         CHECK(link.metrics().hits==head.size() && head==Bytes(head.size(),0x42));
         link.sync();
         CHECK(sample.ordered && sample.working==0);
+    }
+    {
+        // Overlap a full-size first read with a bounded 3 MiB window. A
+        // short initialized extent must never expose the following blocks.
+        Artificial full;
+        Channel link(full,6);
+        Bytes head(piece);
+        for(size_t i=0;i<8;i++)std::fill_n(full.content.data()+i*piece,piece,uint8_t(i+1));
+        link.readFile(piece,head,7*piece,true);
+        CHECK(head==Bytes(piece,2) && link.metrics().speculative==3*piece);
+        link.readFile(2*piece,head,7*piece);
+        CHECK(head==Bytes(piece,3) && link.metrics().hits==piece);
+        link.drain();
+        CHECK(full.reads.load()==6);
+        auto prior=link.metrics().speculative;
+        link.readFile(piece,head,3*piece+4096,true);
+        link.drain();
+        CHECK(link.metrics().speculative-prior==piece);
+        prior=link.metrics().speculative;
+        link.readFile(piece,head,7*piece,false);
+        link.drain();
+        CHECK(prior==link.metrics().speculative);
     }
     Artificial raw;
     {

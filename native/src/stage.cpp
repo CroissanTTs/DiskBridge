@@ -74,6 +74,32 @@ void Stage::cancel() noexcept {
 }
 void Stage::accept() {
     check(editing && !broken,EIO,"no valid edit");
+    // Adjacent receipts on successful operations can share one range.
+    // Keep each 4 KiB SHA unchanged. Merge only at the commit point so a
+    // cancelled edit never has to split a previously accepted receipt.
+    if(mark && payload.size()==mark+1){
+        auto& prev=payload[mark-1];
+        auto& next=payload[mark];
+        if(prev.end()==next.base && prev.hashes.size()+next.hashes.size()<=4096){
+            auto a=reserved.find(prev.base),b=reserved.find(next.base);
+            check(a!=reserved.end() && b!=reserved.end() && a->second==next.base && b->second==next.end(),
+                  EIO,"lost reserved range");
+            prev.hashes.insert(prev.hashes.end(),next.hashes.begin(),next.hashes.end());
+            a->second=b->second;
+            reserved.erase(b);
+            payload.pop_back();
+        }
+    }
+    // Released clusters stay quarantined in Pool until both barriers.
+    // Merge only after success, so cancellation cannot shrink an older run.
+    if(freeMark && freed.size()==freeMark+1){
+        auto& prev=freed[freeMark-1];
+        auto& next=freed[freeMark];
+        if(prev.base+prev.length==next.base){
+            prev.length+=next.length;
+            freed.pop_back();
+        }
+    }
     undo.clear();editing=false;
 }
 Edit& Stage::touch(U64 base) {
@@ -179,11 +205,10 @@ void Stage::flush() {
     check(ready(),EIO,"cannot flush interrupted edit");
     if(!changed())return;
     try {
-        // Complete every new range before recording the metadata that
-        // exposes it. A journal failure leaves old namespace pages untouched.
-        raw.sync();
+        // A private draft may overlap the first barrier. Never write
+        // visible pages until the data and the intent are both durable.
         check(!saved.empty(),EIO,"unpublished allocation");
-        log.prepare(saved,payload,freed);
+        log.protect(raw,saved,payload,freed);
         // Keep page order, record boundaries and both durability barriers.
         // Batch consecutive after-images only after the journal is durable.
         Bytes packed;

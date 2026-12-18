@@ -5,6 +5,7 @@
 #include <cstdlib>
 #include <cstdio>
 #include <dirent.h>
+#include <dispatch/dispatch.h>
 #include <fcntl.h>
 #include <sys/file.h>
 #include <sys/stat.h>
@@ -14,6 +15,8 @@
 namespace db {
 namespace {
 constexpr U64 frameLimit=160*1024*1024;
+constexpr U64 framePages=81920;
+constexpr U64 frameRanges=16384;
 struct Handle {
     int fd=-1;
     explicit Handle(int num=-1):fd(num){}
@@ -64,7 +67,29 @@ void removeFile(int dir,const char* name) {
 void publish(int dir,const char* from,const char* to) {
     if(renameatx_np(dir,from,dir,to,RENAME_EXCL)<0)fail(errno,"cannot publish recovery entry");
 }
-void saveFrame(Handle& dir,const char* name,View bytes) {
+// Only synchronize the unpublished local file on a worker. Filesystem
+// state and the device barrier stay on the volume owner. Always join the
+// worker before closing the fd, even if the device reports an error.
+void persistDraft(const Handle& draft,Media& device){
+    struct Request {
+        const Handle& file;
+        std::exception_ptr error;
+    } local{draft,{}};
+    auto group=dispatch_group_create();
+    if(!group){device.sync();draft.persist();return;}
+    dispatch_group_async_f(group,dispatch_get_global_queue(QOS_CLASS_DEFAULT,0),&local,
+        [](void* context) noexcept {
+            auto& job=*static_cast<Request*>(context);
+            try{job.file.persist();}catch(...){job.error=std::current_exception();}
+        });
+    std::exception_ptr failed;
+    try{device.sync();}catch(...){failed=std::current_exception();}
+    dispatch_group_wait(group,DISPATCH_TIME_FOREVER);
+    dispatch_release(group);
+    if(failed)std::rethrow_exception(failed);
+    if(local.error)std::rethrow_exception(local.error);
+}
+void saveFrame(Handle& dir,const char* name,View bytes,Media* device=nullptr) {
     auto h=ordinary(dir.fd,"building",O_WRONLY|O_CREAT|O_EXCL);
     while(!bytes.empty()){
         auto n=write(h.fd,bytes.data(),bytes.size());
@@ -72,7 +97,13 @@ void saveFrame(Handle& dir,const char* name,View bytes) {
         if(n<=0)fail(n?errno:EIO,"short journal write");
         bytes=bytes.subspan(U64(n));
     }
-    h.persist();
+    if(device)persistDraft(h,*device);
+    else h.persist();
+    // Detect replacement while the device was flushing.
+    auto written=h.info(false);
+    auto current=ordinary(dir.fd,"building",O_RDONLY).info(false);
+    check(written.st_dev==current.st_dev && written.st_ino==current.st_ino,
+          EIO,"journal draft changed");
     publish(dir.fd,"building",name);
     dir.persist();
 }
@@ -142,6 +173,33 @@ void number(Bytes& b,U64 n) {
     put64(b,pos,n);
 }
 
+Bytes encodeFrame(const Digest& volume,const Digest& key,U64 sequence,const Digest& tip,
+                  const Pages& changes,const Receipts& fresh,const Releases& freed,Digest& mac) {
+    check(!changes.empty() && changes.size()<=16384 && fresh.size()<=frameRanges &&
+          freed.size()<=131072,EIO,"invalid journal counts");
+    Bytes wire(8);
+    U64 total=0;
+    for(auto& r:fresh)total=add(total,r.hashes.size());
+    check(total<=framePages,EFBIG,"oversize transaction");
+    wire.reserve(136+changes.size()*(8+pageBytes*2)+total*32+16*(freed.size()+fresh.size()));
+    copyText(wire,0,"DBWAL001");
+    tack(wire,volume);
+    number(wire,sequence);tack(wire,tip);
+    number(wire,changes.size());number(wire,fresh.size());number(wire,freed.size());
+    for(auto& [address,p]:changes) {
+        number(wire,address);tack(wire,p.before);tack(wire,p.after);
+    }
+    for(auto& r:fresh) {
+        number(wire,r.base);number(wire,r.hashes.size());
+        static_assert(sizeof(Digest)==32);
+        if(!r.hashes.empty())tack(wire,View(reinterpret_cast<const uint8_t*>(r.hashes.data()),r.hashes.size()*sizeof(Digest)));
+    }
+    for(auto f:freed){number(wire,f.base);number(wire,f.length);}
+    mac=authenticate(key,wire);
+    tack(wire,mac);
+    return wire;
+}
+
 struct Input {
     View raw;
     View take(U64 n){
@@ -193,9 +251,12 @@ struct Expectations {
         count=add(count,r.hashes.size());
         ranges.emplace_hint(ranges.lower_bound(r.base),r.base,std::move(r));
     }
-    bool contains(U64 pos)const{
+    const Digest* lookup(U64 pos)const{
         auto next=ranges.upper_bound(pos);
-        return next!=ranges.begin() && std::prev(next)->second.end()>pos;
+        if(next==ranges.begin())return nullptr;
+        const auto& r=std::prev(next)->second;
+        if(pos>=r.end())return nullptr;
+        return &r.hashes[(pos-r.base)/pageBytes];
     }
     U64 size()const{return count;}
 };
@@ -206,6 +267,47 @@ void account(Expectations& expected,const Batch& b){
     check(expected.size()<=4*1024*1024 && expected.ranges.size()<=1048576,
           EFBIG,"recovery verification exceeds bound");
 }
+// The mounted writer needs a guard against adopting bad neighbouring
+// bytes in a partial update. Keep one location per live run, rather than
+// another copy of every data digest. Small page edits keep just the hash.
+struct Origins {
+    struct Source {
+        U64 end,sequence;
+        Digest parent,expected;
+    };
+    std::map<U64,Source> ranges;
+    const Source* lookup(U64 base)const{
+        auto it=ranges.upper_bound(base);
+        if(it==ranges.begin())return nullptr;
+        const auto& src=std::prev(it)->second;
+        return base<src.end?&src:nullptr;
+    }
+    void split(U64 base){
+        auto next=ranges.lower_bound(base);
+        if(next==ranges.begin())return;
+        auto& src=std::prev(next)->second;
+        if(src.end<=base)return;
+        ranges.emplace_hint(next,base,src);src.end=base;
+    }
+    void erase(U64 first,U64 end){
+        split(first);split(end);
+        ranges.erase(ranges.lower_bound(first),ranges.lower_bound(end));
+    }
+    void apply(U64 sequence,const Digest& parent,const Digest& mac,
+               const Pages& pages,const Receipts& issued,const Releases& freed){
+        for(const auto& r:issued){
+            erase(r.base,r.end());
+            ranges.emplace(r.base,Source{r.end(),sequence,parent,mac});
+        }
+        for(const auto& [base,p]:pages){
+            erase(base,base+pageBytes);
+            ranges.emplace(base,Source{base+pageBytes,hole,{},digest(p.after)});
+        }
+        for(const auto& f:freed)erase(f.base,f.base+f.length);
+        check(ranges.size()<=1048576,EFBIG,"too many tracked recovery ranges");
+    }
+};
+
 void validate(Media& media,const Expectations& expected) {
     constexpr U64 chunk=1024*1024;
     Bytes scratch(chunk);
@@ -254,6 +356,7 @@ struct Ledger::Impl {
     Digest key{},volume{},tip{},next{},lastParent{};
     U64 sequence=0,recorded=0,receipts=0;
     bool prepared=false,loaded=false,adopt=false;
+    Origins live;
     std::string path;
     explicit Impl(const std::string& local,Media& drive,bool preview=false):disk(drive),path(local) {
         check(!local.empty() && local[0]=='/' && local.find('\0')==std::string::npos,EINVAL,"invalid log path");
@@ -326,11 +429,11 @@ struct Ledger::Impl {
         publish(home.fd,"session","finished");
         home.persist();
         dir=Handle{};
-        sequence=0;recorded=0;receipts=0;tip={};adopt=false;
+        sequence=0;recorded=0;receipts=0;tip={};adopt=false;live={};
         tidy();
     }
-    Batch parse(const char* name,U64 seq,const Digest& prev)const {
-        auto wire=loadFile(dir.fd,name,frameLimit);
+    Batch parse(const char* name,U64 seq,const Digest& prev,int source=-1)const {
+        auto wire=loadFile(source<0?dir.fd:source,name,frameLimit);
         check(wire.size()>=136,EIO,"short journal header");
         auto body=View(wire).first(wire.size()-32);
         auto mac=authenticate(key,body);
@@ -339,7 +442,7 @@ struct Ledger::Impl {
         check(has(input.take(8),0,"DBWAL001") && same(input.take(32),volume) &&
               input.next()==seq && same(input.take(32),prev),EIO,"journal identity or sequence changed");
         auto edits=input.next(),streams=input.next(),freeCount=input.next();
-        check(edits && edits<=16384 && streams<=16384 && freeCount<=131072,EIO,"journal count out of bounds");
+        check(edits && edits<=16384 && streams<=frameRanges && freeCount<=131072,EIO,"journal count out of bounds");
         Batch batch;
         batch.mac=mac;
         auto address=[&](U64 base,U64 n){
@@ -357,7 +460,7 @@ struct Ledger::Impl {
         for(U64 i=0;i<streams;++i) {
             auto base=input.next(),n=input.next();
             count=add(count,n);
-            check(count<=81920,EIO,"payload size too large");
+            check(count<=framePages,EIO,"payload size too large");
             address(base,mul(n,pageBytes));
             auto& record=batch.issued.emplace_back(Receipt{base,{}});
             record.hashes.resize(n);
@@ -370,11 +473,35 @@ struct Ledger::Impl {
         check(input.raw.empty(),EIO,"journal trailing bytes");
         return batch;
     }
-    Expectations expectations(U64 count,Digest& last)const {
+    bool maintenanceDue()const {
+        return sequence>=1024 || recorded>=64*1024*1024 || receipts>=200000;
+    }
+    void checkBefore(const Pages& pages)const {
+        // Metadata pages are checked directly. Only a partial write to a
+        // previously streamed page needs a local, authenticated frame.
+        U64 loadedFrame=hole;
+        Expectations cached;
+        for(const auto& [base,p]:pages){
+            const auto* origin=live.lookup(base);
+            if(!origin)continue;
+            const auto* prior=&origin->expected;
+            if(origin->sequence!=hole){
+                if(loadedFrame!=origin->sequence){
+                    auto batch=parse(stamp(origin->sequence).c_str(),origin->sequence,origin->parent);
+                    check(batch.mac==origin->expected,EIO,"changed recovery source");
+                    cached={};account(cached,batch);loadedFrame=origin->sequence;
+                }
+                prior=cached.lookup(base);
+            }
+            check(prior && digest(p.before)==*prior,EIO,"prior data changed before edit");
+        }
+    }
+    Expectations expectations(U64 count,Digest& last,Origins* index=nullptr)const {
         Expectations result;
         last={};
         for(U64 i=0;i<count;++i){
             auto batch=parse(stamp(i).c_str(),i,last);
+            if(index)index->apply(i,last,batch.mac,batch.pages,batch.issued,batch.freed);
             account(result,batch);last=batch.mac;
         }
         return result;
@@ -409,7 +536,7 @@ Recovery Ledger::examine(Impl& s,bool apply){
         s.recorded=add(s.recorded,U64(frame.info(false).st_size));
     }
     if(pending || s.sequence) {
-        auto expected=s.expectations(s.sequence,s.tip);
+        auto expected=s.expectations(s.sequence,s.tip,apply?&s.live:nullptr);
         Batch change;
         if(pending)change=s.parse("pending",s.sequence,s.tip);
         checkTorn(s.disk,change.pages);
@@ -419,7 +546,7 @@ Recovery Ledger::examine(Impl& s,bool apply){
         s.receipts=expected.ranges.size();
         Inspector checkView(before);
         U64 marker=translate(checkView.g,checkView.mft.need(dataType),3*checkView.g.record).physical;
-        bool known=s.sequence && expected.contains(marker-marker%pageBytes);
+        bool known=s.sequence && expected.lookup(marker-marker%pageBytes);
         (void)audit(checkView,known);
         s.adopt=known && checkView.dirty();
         if(!apply){
@@ -444,37 +571,34 @@ Recovery Ledger::examine(Impl& s,bool apply){
     return result;
 }
 void Ledger::prepare(const Pages& changes,const Receipts& fresh,const Releases& freed) {
+    frame(changes,fresh,freed,nullptr);
+}
+void Ledger::protect(Media& device,const Pages& changes,const Receipts& fresh,const Releases& freed) {
+    // Rotation reads the committed generation. Use the serial path so no
+    // speculative device operation can overlap it.
+    U64 pages=0;
+    for(const auto& r:fresh)pages=add(pages,r.hashes.size());
+    if(pages<1024*1024/pageBytes || &device!=&state->disk || state->maintenanceDue())
+        return Witness::protect(device,changes,fresh,freed);
+    frame(changes,fresh,freed,&device);
+}
+void Ledger::frame(const Pages& changes,const Receipts& fresh,const Releases& freed,Media* device) {
     auto& s=*state;
-    check(s.loaded && s.dir.fd>=0 && !s.prepared && !changes.empty() &&
-          s.sequence<65534 && changes.size()<=16384 && fresh.size()<=16384 &&
-          freed.size()<=131072,EIO,"invalid journal state");
+    check(s.loaded && s.dir.fd>=0 && !s.prepared && s.sequence<65534,EIO,"invalid journal state");
     s.bound();
     // At most one final transaction can exceed these soft bounds. Keep
     // plenty of room for it under the decoder's hard memory limits.
-    if(s.sequence>=1024 || s.recorded>=64*1024*1024 || s.receipts>=200000)checkpoint();
-    Bytes wire(8);
-    U64 total=0;
-    for(auto& r:fresh)total=add(total,r.hashes.size());
-    check(total<=81920,EFBIG,"oversize transaction");
-    wire.reserve(136+changes.size()*(8+pageBytes*2)+total*32+16*(freed.size()+fresh.size()));
-    copyText(wire,0,"DBWAL001");
-    tack(wire,s.volume);
-    number(wire,s.sequence);tack(wire,s.tip);
-    number(wire,changes.size());number(wire,fresh.size());number(wire,freed.size());
-    for(auto& [address,p]:changes) {
-        number(wire,address);tack(wire,p.before);tack(wire,p.after);
-    }
-    for(auto& r:fresh) {
-        number(wire,r.base);number(wire,r.hashes.size());
-        for(auto& hash:r.hashes)tack(wire,hash);
-    }
-    for(auto f:freed){number(wire,f.base);number(wire,f.length);}
-    s.next=authenticate(s.key,wire);
-    tack(wire,s.next);
-    saveFrame(s.dir,"pending",wire);
+    s.checkBefore(changes);
+    if(s.maintenanceDue())rotate(true);
+    auto wire=encodeFrame(s.volume,s.key,s.sequence,s.tip,changes,fresh,freed,s.next);
+    saveFrame(s.dir,"pending",wire,device);
+    if(device)s.bound();
     s.recorded=add(s.recorded,wire.size());
     s.receipts=add(s.receipts,changes.size()+fresh.size()+freed.size());
     s.prepared=true;
+    // No subsequent edit is allowed until confirmation succeeds. On a
+    // failed commit the next mount reconstructs the index from disk.
+    s.live.apply(s.sequence,s.tip,s.next,changes,fresh,freed);
 }
 void Ledger::confirm(){
     auto& s=*state;
@@ -493,13 +617,26 @@ void Ledger::verifyCommitted(){
     check(last==s.tip,EIO,"journal content changed");
     validate(s.disk,expected);
 }
-void Ledger::checkpoint(){
-    // There is no pending frame here. Validate the previous generation
-    // before swapping the live session with a freshly authenticated anchor.
-    // This operation changes no device bytes. An interruption leaves exactly
-    // one canonical session and potentially a disposable staging directory.
-    verifyCommitted();
+void Ledger::checkpoint(){rotate(false);}
+void Ledger::rotate(bool automatic){
+    // A checkpoint drops previous proofs only after a full device read.
+    // Automatic maintenance may instead retain EVERY live proof, in the
+    // existing format. Recovery, explicit checkpoints and clean close
+    // continue to check the corresponding contents against the device.
     auto& s=*state;
+    check(s.loaded && !s.prepared && s.sequence,EIO,"incomplete journal");
+    s.bound();
+    Digest previous;
+    auto expected=s.expectations(s.sequence,previous);
+    check(previous==s.tip,EIO,"journal content changed");
+    // Leave space for several complete batches. For a growing workload
+    // that cannot shrink enough, use the original verified checkpoint.
+    bool retain=automatic && expected.size()<=40*1024*1024/sizeof(Digest) &&
+                expected.ranges.size()<=100000;
+    if(!retain){
+        validate(s.disk,expected);
+        expected={};
+    }
     Inspector inspected(s.disk);
     check(inspected.recognizedState() && inspected.dirty(),EIO,"cannot checkpoint a clean volume");
     auto& g=inspected.g;
@@ -515,28 +652,68 @@ void Ledger::checkpoint(){
     check(same(slice(anchors.at(first-first%pageBytes).before,first%pageBytes,g.record),
                slice(anchors.at(second-second%pageBytes).before,second%pageBytes,g.record)),
           EIO,"cannot checkpoint diverged volume records");
-    Bytes wire(8);
-    copyText(wire,0,"DBWAL001");
-    tack(wire,s.volume);
-    number(wire,0);tack(wire,Digest{});
-    number(wire,anchors.size());number(wire,0);number(wire,0);
-    for(auto& [address,p]:anchors) {
-        number(wire,address);tack(wire,p.before);tack(wire,p.after);
+    if(retain){
+        // The dirty marker and its mirror are written into each packed
+        // frame. Never substitute disk bytes for an authenticated hash.
+        for(auto& [base,p]:anchors){
+            auto it=expected.ranges.find(base);
+            check(it!=expected.ranges.end() && it->second.hashes.size()==1 &&
+                  it->second.hashes.front()==digest(p.after),EIO,"anchor changed before compaction");
+        }
     }
-    auto mac=authenticate(s.key,wire);
-    tack(wire,mac);
     check(!exists(s.home.fd,"rotation"),EIO,"unfinished journal rotation");
     auto next=openDirectory(s.home.fd,"rotation",true);
-    saveFrame(next,stamp(0).c_str(),wire);
+    Digest tip{},parent{};
+    Origins packed;
+    U64 sequence=0,recorded=0,receipts=0;
+    auto it=expected.ranges.begin();
+    do {
+        // Do not merge or split surviving ranges here. The original
+        // decoder already bounded each one. Check the decoded records
+        // in order against the old chain before activating the directory.
+        auto firstRange=it;
+        Receipts kept;
+        U64 count=0;
+        while(it!=expected.ranges.end() && kept.size()<frameRanges){
+            auto& range=it->second;
+            check(!range.hashes.empty() && range.hashes.size()<=framePages &&
+                  range.base==it->first,EIO,"invalid retained range");
+            if(count+range.hashes.size()>framePages)break;
+            count+=range.hashes.size();kept.push_back(range);++it;
+        }
+        auto name=stamp(sequence);
+        parent=tip;
+        auto wire=encodeFrame(s.volume,s.key,sequence,parent,anchors,kept,{},tip);
+        saveFrame(next,name.c_str(),wire);
+        auto checkFrame=s.parse(name.c_str(),sequence,parent,next.fd);
+        check(checkFrame.mac==tip && checkFrame.pages.size()==anchors.size() &&
+              checkFrame.freed.empty() && checkFrame.issued.size()==kept.size(),
+              EIO,"checkpoint readback failed");
+        for(auto& [pos,p]:checkFrame.pages){
+            auto a=anchors.find(pos);
+            check(a!=anchors.end() && a->second.before==p.before && a->second.after==p.after,
+                  EIO,"checkpoint anchor mismatch");
+        }
+        for(auto& r:checkFrame.issued){
+            check(firstRange!=it && r.base==firstRange->first &&
+                  r.hashes==firstRange->second.hashes,EIO,"lost recovery digest");
+            ++firstRange;
+        }
+        check(firstRange==it,EIO,"incomplete checkpoint");
+        packed.apply(sequence,parent,tip,checkFrame.pages,checkFrame.issued,checkFrame.freed);
+        recorded=add(recorded,wire.size());
+        receipts=add(receipts,kept.size()+anchors.size());
+        ++sequence;
+    }while(it!=expected.ranges.end());
     s.home.persist();
     s.bound();
-    check(same(loadFile(next.fd,stamp(0).c_str(),frameLimit),wire),EIO,"checkpoint readback failed");
+    check(members(next.fd).size()==sequence,EIO,"unexpected checkpoint files");
     if(renameatx_np(s.home.fd,"rotation",s.home.fd,"session",RENAME_SWAP)<0)
         fail(errno,"cannot activate journal checkpoint");
     s.home.persist();
     s.dir=std::move(next);
-    s.lastParent={};s.tip=mac;s.sequence=1;s.recorded=wire.size();
-    s.receipts=anchors.size();
+    s.lastParent=parent;s.tip=tip;s.sequence=sequence;
+    s.recorded=recorded;s.receipts=receipts;s.live=std::move(packed);
     s.bound();
     s.tidy("rotation");
 }

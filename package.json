@@ -2,7 +2,7 @@
   "name": "diskbridge-desktop",
   "productName": "DiskBridge",
   "version": "0.3.0",
-  "macOSBuild": "38",
+  "macOSBuild": "39",
   "description": "盘桥 · 移动硬盘的跨平台读写与文件保护",
   "private": true,
   "license": "MIT",

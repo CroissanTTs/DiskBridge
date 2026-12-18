@@ -159,6 +159,7 @@ def main():
                     "parent_case",
                     "change_case",
                     "journal_case",
+                    "compact_case",
                     "bridge_case",
                     "model_case",
                     "windows_case",

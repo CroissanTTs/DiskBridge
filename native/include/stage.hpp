@@ -23,6 +23,12 @@ using Releases=std::vector<Released>;
 struct Witness {
     virtual ~Witness()=default;
     virtual void prepare(const Pages& changes,const Receipts& fresh,const Releases& freed)=0;
+    // Return only after both the new data and the recovery intent are
+    // durable. Simple witnesses always follow the serial order.
+    virtual void protect(Media& disk,const Pages& changes,const Receipts& fresh,const Releases& released) {
+        disk.sync();
+        prepare(changes,fresh,released);
+    }
     virtual void confirm()=0;
     virtual bool ownsDirty() const {return false;}
     virtual void verifyCommitted() {}

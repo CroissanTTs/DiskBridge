@@ -72,7 +72,69 @@ void exactReceipts() {
     }
 }
 
+void manyAdjacentRequests() {
+    Mock disk;
+    constexpr size_t n=8192;
+    disk.content.resize(12288+n*pageBytes);
+    struct Test:Witness {
+        Mock& disk;
+        bool done=false;
+        explicit Test(Mock& d):disk(d){}
+        void prepare(const Pages& p,const Receipts& receipts,const Releases&)override {
+            CHECK(!p.empty() && !disk.sealed && disk.barriers==1 && receipts.size()<=2);
+            U64 at=12288;
+            for(const auto& r:receipts) {
+                CHECK(r.base==at);
+                for(const auto& h:r.hashes){
+                    CHECK(h==digest(slice(disk.content,at,pageBytes)));
+                    at+=pageBytes;
+                }
+            }
+            CHECK(at==disk.content.size());
+            disk.sealed=true;
+        }
+        void confirm()override{CHECK(disk.sealed && disk.barriers==2);done=true;}
+    } log(disk);
+    Stage s(disk,log);
+    s.start();s.write(0,Bytes{42});s.accept();
+    Bytes page(pageBytes);
+    for(size_t i=0;i<n;++i) {
+        auto at=12288+i*pageBytes;
+        std::fill(page.begin(),page.end(),uint8_t(i%251));
+        CHECK(!s.due());
+        if(i==2 || i==4095 || i==4096 || i==n-1) {
+            s.start();s.fresh(at,Bytes(pageBytes,0xff));s.cancel();
+        }
+        s.start();s.fresh(at,page);s.accept();
+        if(i%127==0){
+            s.start();REJECT(EIO,s.fresh(12288,page));REJECT(EIO,s.fresh(at,page));s.cancel();
+        }
+    }
+    s.flush();
+    CHECK(log.done && disk.barriers==2);
+}
+void releaseRanges(){
+    Mock disk;
+    struct CaptureReleases:Witness {
+        void prepare(const Pages&,const Receipts&,const Releases& r)override{
+            CHECK(r.size()==3);
+            CHECK(r[0].base==4*pageBytes && r[0].length==4*pageBytes);
+            CHECK(r[1].base==11*pageBytes && r[1].length==2*pageBytes);
+            CHECK(r[2].base==10*pageBytes && r[2].length==pageBytes);
+        }
+        void confirm()override{}
+    } capture;
+    Stage s(disk,capture);
+    s.start();s.write(8192,Bytes{1});s.relinquish(4*pageBytes,pageBytes);s.accept();
+    s.start();s.relinquish(5*pageBytes,4*pageBytes);s.cancel();
+    for(U64 n:{5,6,7,11,12,10}){
+        s.start();s.relinquish(n*pageBytes,pageBytes);s.accept();
+    }
+    s.flush();CHECK(disk.barriers==2);
+}
 int main(){
+    releaseRanges();
+    manyAdjacentRequests();
     exactReceipts();
     for(int fault=0;fault<3;++fault){
         Mock disk;Capture witness(disk);Stage s(disk,witness);
