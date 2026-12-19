@@ -1,5 +1,9 @@
 # 盘桥测试数据
 
+[English benchmark guide](README.en.md) · [安装体积、内存与 CPU 实测](resources.md#简体中文) · [简体中文首页](../../README.zh-CN.md)
+
+内存和 CPU 汇总在第 49 版发布后补充，保存在仓库中。已发布的测试压缩包保持原样。
+
 先看[完整对比表](direct-comparison-20261219.csv)和[菜单栏版验证说明](../NTFS-DIRECT.md)。对比表包含 14 行，供 Excel、Numbers 和其他表格工具打开。空白表示该轮没有配对项。下载的测试数据包保留相同的目录结构。
 
 ## 如何解读

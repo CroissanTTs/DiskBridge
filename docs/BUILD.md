@@ -1,5 +1,7 @@
 # 构建与验证
 
+[Build the menu bar app in English](guide.en.md#build-from-source) · [直接构建当前菜单栏版](#disk-bridge-菜单栏版)
+
 建议使用 Apple 芯片 Mac 的内置盘，在新检出的目录里运行。0.3.0 使用 macOS 26.5.1、Xcode 26.6、CMake 4.4、Node.js 26.5、npm 11 和 Python 3 验证。原生目标为 arm64，最低系统版本为 macOS 26.4。请使用普通用户，不需要外接盘。
 
 ## 文件工具
