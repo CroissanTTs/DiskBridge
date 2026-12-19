@@ -6,7 +6,7 @@ struct Trace:RAMChanges {
     using RAMChanges::RAMChanges;
     U64 watched=hole, size=0, count=0;
     void read(U64 start,Out out)override{
-        if(start==watched && out.size()==size)++count;
+        if(start<=watched && within(out.size(),watched-start,size))++count;
         RAMChanges::read(start,out);
     }
 };

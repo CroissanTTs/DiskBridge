@@ -1,0 +1,20 @@
+#!/bin/sh
+# SPDX-License-Identifier: MIT
+# Only the startup volume. Never replace an unrelated app or a live driver.
+set -eu
+[ "$3" = / ] || exit 1
+PATH=/usr/bin:/bin:/usr/sbin:/sbin
+export PATH
+for item in '/Applications/Disk Bridge.app' '/Applications/DiskBridge Direct.app' '/Library/PrivilegedHelperTools/DiskBridge Access.app' \
+ '/Library/LaunchAgents/app.diskbridge.direct.menu.plist' '/Library/LaunchDaemons/app.diskbridge.direct.access.plist'
+do
+    if [ -L "$item" ] || [ -e "$item" ]; then
+        echo "Disk Bridge is already installed or its destination is occupied. Quit it and use its matching removal package first." >&2
+        exit 1
+    fi
+done
+for base in /Applications /Library/PrivilegedHelperTools /Library/LaunchAgents /Library/LaunchDaemons
+do
+    [ ! -L "$base" ] || exit 1
+done
+exit 0

@@ -13,17 +13,23 @@ struct Counters {
 class Channel final:public Media {
     struct Core;
     std::unique_ptr<Core> core;
+    const bool grouped;
 public:
-    explicit Channel(Media& backing,unsigned parallelism=6);
+    explicit Channel(Media& backing,unsigned parallelism=6,bool parallelPages=false);
     ~Channel() override;
     U64 capacity()const override;
     void read(U64 offset,Out result)override;
     void readFile(U64 offset,Out result,U64 end,bool leading=false)override;
     void write(U64 offset,View source)override;
     void writeNew(U64 offset,View source)override;
+    bool parallelPublication()const override{return grouped;}
+    void writeProtected(std::span<const ProtectedPage> pages)override;
     void drain() override;
     void sync()override;
     bool failed()const override;
     Counters metrics()const;
+#ifdef DISKBRIDGE_QUEUE_TRIAL
+    void trialQueue(unsigned workers,size_t bytes,bool aligned=false);
+#endif
 };
 } // namespace db

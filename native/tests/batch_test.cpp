@@ -46,6 +46,98 @@ struct Protection:Witness {
         ++recorded;
     }
 };
+void projectWrites(){
+    for(U64 pages=2;pages<=7;++pages){
+        for(U64 extra:{U64(0),U64(17)}){
+            Disk disk(24*pageBytes);
+            Protection log(disk);
+            Stage tx(disk,log);
+            auto snapshot=disk.content;
+            Bytes data(pages*pageBytes-extra,0x83);
+            copyIn(snapshot,2*pageBytes,data);
+            tx.start();
+            tx.write(2*pageBytes,data);
+            tx.accept();
+            CHECK(tx.pageCount()==pages && disk.reads==1);
+            tx.flush();
+            CHECK(snapshot==disk.content && disk.writes==1 && disk.barriers==2);
+            CHECK(log.recorded==1 && !tx.changed());
+        }
+    }
+    for(U64 offset:{U64(1),U64(511),pageBytes-1}){
+        Disk disk(24*pageBytes);
+        Protection log(disk);
+        Stage tx(disk,log);
+        auto oracle=disk.content;
+        const auto at=2*pageBytes+offset;
+        Bytes data(4*pageBytes+3,0x6A);
+        copyIn(oracle,at,data);
+        tx.start();
+        tx.write(at,data);
+        tx.accept();
+        CHECK(disk.reads==1 && tx.pageCount()==ceilDiv(offset+data.size(),pageBytes));
+        tx.flush();
+        CHECK(disk.writes==1 && disk.barriers==2 && oracle==disk.content);
+    }
+    Disk disk(16*pageBytes);
+    Protection log(disk);
+    Stage tx(disk,log);
+    // Existing changes in the middle of the range cannot be lost, even
+    // if the new edit is cancelled or the trailing read fails.
+    tx.start();tx.write(5*pageBytes+8,Bytes(8,0xAF));tx.accept();
+    const auto before=tx.get(0,disk.capacity());
+    tx.start();tx.write(2*pageBytes,Bytes(6*pageBytes+17,0xCC));tx.cancel();
+    CHECK(tx.get(0,disk.capacity())==before && tx.pageCount()==1);
+    tx.start();
+    disk.until=1;
+    REJECT(EIO,tx.write(2*pageBytes,Bytes(6*pageBytes+17,0xDD)));
+    disk.until=-1;
+    tx.cancel();
+    CHECK(tx.get(0,disk.capacity())==before && tx.pageCount()==1);
+    tx.start();
+    tx.write(2*pageBytes,Bytes(6*pageBytes+17,0xEE));
+    tx.accept();
+    disk.failWrite=true;
+    REJECT(EIO,tx.flush());
+    CHECK(log.prepared==1 && !log.recorded && disk.writes==1 && tx.failed());
+}
+void cachedBoundary(){
+    struct Watched final:Disk{
+        using Disk::Disk;
+        U64 pinned=hole;
+        void read(U64 at,Out bytes)override{
+            CHECK(bytes.size()<=MiB);
+            CHECK(pinned==hole || at>=pinned+pageBytes || at+bytes.size()<=pinned);
+            Disk::read(at,bytes);
+        }
+    } disk(3*MiB);
+    Protection log(disk);
+    Stage tx(disk,log);
+    const auto cached=79*pageBytes;
+    auto oracle=disk.content;
+    tx.start();
+    CHECK(tx.get(cached,pageBytes)==Bytes(pageBytes,0x41));
+    disk.pinned=cached;
+    Bytes data(2*MiB+31);
+    for(size_t i=0;i<data.size();++i)data[i]=std::uint8_t(i*7+i/251);
+    copyIn(oracle,pageBytes-1,data);
+    tx.write(pageBytes-1,data);
+    tx.accept();
+    CHECK(tx.pageCount()==514 && disk.reads==4);
+    tx.flush();
+    CHECK(oracle==disk.content && disk.writes==3 && disk.barriers==2);
+    CHECK(!tx.changed() && log.recorded==1);
+
+    Disk shortDisk(3*pageBytes+512);
+    Protection shortLog(shortDisk);
+    Stage partial(shortDisk,shortLog);
+    const auto original=shortDisk.content;
+    partial.start();
+    REJECT(EFBIG,partial.write(2*pageBytes+1,Bytes(pageBytes,0x64)));
+    partial.cancel();
+    CHECK(!partial.changed() && !shortDisk.writes && !shortLog.prepared);
+    CHECK(shortDisk.content==original && !shortDisk.barriers);
+}
 void boundaries(){
  Disk disk(4*MiB);Protection log(disk);Stage tx(disk,log);
  const U64 start=pageBytes*13;
@@ -79,6 +171,8 @@ void boundaries(){
 }
 }
 int main(){
+ projectWrites();
+ cachedBoundary();
  boundaries();
  Disk disk(32*MiB);Protection log(disk);Stage tx(disk,log);
  constexpr U64 interval=256*1024;

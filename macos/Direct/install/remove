@@ -1,0 +1,26 @@
+#!/bin/sh
+# SPDX-License-Identifier: MIT
+# Removal is receipt-specific. No disk operations, broad deletes or changes to
+# privacy settings. Keep all user preferences, recovery keys and journals.
+set -eu
+[ "$3" = / ] || exit 1
+PATH=/usr/bin:/bin:/usr/sbin:/sbin
+export PATH
+if /usr/bin/pgrep -x '(Disk Bridge|DiskBridgeDirect)' >/dev/null ||
+   /usr/bin/pgrep -f '^/Applications/Disk Bridge[.]app/Contents/Helpers/DiskBridgeVolume ' >/dev/null ||
+   /sbin/mount | /usr/bin/grep -F -q '/svc>:/DiskBridge-'; then
+    echo "Quit Disk Bridge after all volumes have been safely unmounted first." >&2
+    exit 1
+fi
+# CHECK_CONTENTS
+uid=$(/usr/bin/stat -f %u /dev/console)
+if [ "$uid" -ge 501 ]; then
+    /bin/launchctl bootout "gui/$uid/app.diskbridge.direct.menu" >/dev/null 2>&1 || true
+fi
+/bin/launchctl bootout system/app.diskbridge.direct.access >/dev/null 2>&1 || true
+if /bin/launchctl print system/app.diskbridge.direct.access >/dev/null 2>&1; then
+    exit 1
+fi
+# REMOVE_CONTENTS
+/usr/sbin/pkgutil --forget app.diskbridge.direct.install >/dev/null 2>&1 || true
+exit 0

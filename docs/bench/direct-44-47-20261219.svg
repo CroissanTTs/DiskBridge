@@ -1,0 +1,142 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1060 672" width="1060" height="672" role="img" aria-labelledby="title desc">
+<title id="title">64 GiB 原位覆写分段速度</title>
+<desc id="desc">第 47 版单文件整体 782.3 MB/s，工程整体 704.9 MB/s。单文件第 10 段为 606.2 MB/s，工程第一段为 293.2 MB/s。</desc>
+<rect width="1060" height="672" rx="20" fill="#f6f9fc"/>
+<g font-family="Helvetica Neue,PingFang SC,Noto Sans CJK SC,Microsoft YaHei,sans-serif">
+<text x="34.0" y="43.0" font-size="26" text-anchor="start" font-weight="700" fill="#142d46">64 GiB 原位覆写</text>
+<text x="34.0" y="71.0" font-size="16" text-anchor="start" font-weight="450" fill="#476079">同一块 512.1 GB 外置 SSD，USB 10 Gb/s，NTFS。每个点约 4 GiB。</text>
+<polyline points="715.0,40.0 743.0,40.0" stroke="#7c8ca8" stroke-width="3" fill="none" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="729.0" cy="40.0" r="5" fill="#7c8ca8" stroke="#f6f9fc" stroke-width="1.2"/>
+<text x="754.0" y="46.0" font-size="17" text-anchor="start" font-weight="650" fill="#476079">第 44 版</text>
+<polyline points="850.0,40.0 878.0,40.0" stroke="#00756b" stroke-width="3" fill="none" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="864.0" cy="40.0" r="5" fill="#00756b" stroke="#f6f9fc" stroke-width="1.2"/>
+<text x="889.0" y="46.0" font-size="17" text-anchor="start" font-weight="650" fill="#00756b">第 47 版</text>
+<text x="34.0" y="111.0" font-size="20" text-anchor="start" font-weight="660" fill="#142d46">单文件</text>
+<text x="1017.0" y="111.0" font-size="19" text-anchor="end" font-weight="650" fill="#00756b">716.5 → 782.3 MB/s</text>
+<text x="69.0" y="295.0" font-size="14" text-anchor="end" font-weight="420" fill="#476079">300</text>
+<polyline points="86.0,290.0 998.0,290.0" stroke="#dae4ed" stroke-width="1.2" fill="none" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="69.0" y="242.0" font-size="14" text-anchor="end" font-weight="420" fill="#476079">500</text>
+<polyline points="86.0,237.0 998.0,237.0" stroke="#dae4ed" stroke-width="1.2" fill="none" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="69.0" y="189.0" font-size="14" text-anchor="end" font-weight="600" fill="#ac5016">700</text>
+<polyline points="86.0,184.0 998.0,184.0" stroke="#ac5016" stroke-width="1.2" fill="none" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="4 6"/>
+<text x="69.0" y="136.0" font-size="14" text-anchor="end" font-weight="420" fill="#476079">900</text>
+<polyline points="86.0,131.0 998.0,131.0" stroke="#dae4ed" stroke-width="1.2" fill="none" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="91.0" y="342.0" font-size="14" text-anchor="middle" font-weight="440" fill="#476079">1</text>
+<text x="150.8" y="342.0" font-size="14" text-anchor="middle" font-weight="440" fill="#476079">2</text>
+<text x="210.6" y="342.0" font-size="14" text-anchor="middle" font-weight="440" fill="#476079">3</text>
+<text x="270.4" y="342.0" font-size="14" text-anchor="middle" font-weight="440" fill="#476079">4</text>
+<text x="330.2" y="342.0" font-size="14" text-anchor="middle" font-weight="440" fill="#476079">5</text>
+<text x="390.0" y="342.0" font-size="14" text-anchor="middle" font-weight="440" fill="#476079">6</text>
+<text x="449.8" y="342.0" font-size="14" text-anchor="middle" font-weight="440" fill="#476079">7</text>
+<text x="509.6" y="342.0" font-size="14" text-anchor="middle" font-weight="440" fill="#476079">8</text>
+<text x="569.4" y="342.0" font-size="14" text-anchor="middle" font-weight="440" fill="#476079">9</text>
+<text x="629.2" y="342.0" font-size="14" text-anchor="middle" font-weight="440" fill="#476079">10</text>
+<text x="689.0" y="342.0" font-size="14" text-anchor="middle" font-weight="440" fill="#476079">11</text>
+<text x="748.8" y="342.0" font-size="14" text-anchor="middle" font-weight="440" fill="#476079">12</text>
+<text x="808.6" y="342.0" font-size="14" text-anchor="middle" font-weight="440" fill="#476079">13</text>
+<text x="868.4" y="342.0" font-size="14" text-anchor="middle" font-weight="440" fill="#476079">14</text>
+<text x="928.2" y="342.0" font-size="14" text-anchor="middle" font-weight="440" fill="#476079">15</text>
+<text x="988.0" y="342.0" font-size="14" text-anchor="middle" font-weight="440" fill="#476079">16</text>
+<polyline points="91.0,178.3 150.8,178.8 210.6,179.0 270.4,180.9 330.2,178.8 390.0,179.8 449.8,178.5 509.6,179.8 569.4,180.6 629.2,178.9 689.0,179.6 748.8,180.0 808.6,178.9 868.4,179.5 928.2,181.1 988.0,181.1" stroke="#7c8ca8" stroke-width="2.3" fill="none" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="91.0" cy="178.3" r="3.5" fill="#7c8ca8" stroke="#f6f9fc" stroke-width="1.2"/>
+<circle cx="150.8" cy="178.8" r="3.5" fill="#7c8ca8" stroke="#f6f9fc" stroke-width="1.2"/>
+<circle cx="210.6" cy="179.0" r="3.5" fill="#7c8ca8" stroke="#f6f9fc" stroke-width="1.2"/>
+<circle cx="270.4" cy="180.9" r="3.5" fill="#7c8ca8" stroke="#f6f9fc" stroke-width="1.2"/>
+<circle cx="330.2" cy="178.8" r="3.5" fill="#7c8ca8" stroke="#f6f9fc" stroke-width="1.2"/>
+<circle cx="390.0" cy="179.8" r="3.5" fill="#7c8ca8" stroke="#f6f9fc" stroke-width="1.2"/>
+<circle cx="449.8" cy="178.5" r="3.5" fill="#7c8ca8" stroke="#f6f9fc" stroke-width="1.2"/>
+<circle cx="509.6" cy="179.8" r="3.5" fill="#7c8ca8" stroke="#f6f9fc" stroke-width="1.2"/>
+<circle cx="569.4" cy="180.6" r="3.5" fill="#7c8ca8" stroke="#f6f9fc" stroke-width="1.2"/>
+<circle cx="629.2" cy="178.9" r="3.5" fill="#7c8ca8" stroke="#f6f9fc" stroke-width="1.2"/>
+<circle cx="689.0" cy="179.6" r="3.5" fill="#7c8ca8" stroke="#f6f9fc" stroke-width="1.2"/>
+<circle cx="748.8" cy="180.0" r="3.5" fill="#7c8ca8" stroke="#f6f9fc" stroke-width="1.2"/>
+<circle cx="808.6" cy="178.9" r="3.5" fill="#7c8ca8" stroke="#f6f9fc" stroke-width="1.2"/>
+<circle cx="868.4" cy="179.5" r="3.5" fill="#7c8ca8" stroke="#f6f9fc" stroke-width="1.2"/>
+<circle cx="928.2" cy="181.1" r="3.5" fill="#7c8ca8" stroke="#f6f9fc" stroke-width="1.2"/>
+<circle cx="988.0" cy="181.1" r="3.5" fill="#7c8ca8" stroke="#f6f9fc" stroke-width="1.2"/>
+<polyline points="91.0,159.8 150.8,158.6 210.6,163.3 270.4,155.7 330.2,157.8 390.0,158.0 449.8,155.2 509.6,156.2 569.4,157.7 629.2,208.8 689.0,150.2 748.8,158.0 808.6,164.3 868.4,158.6 928.2,158.9 988.0,158.0" stroke="#00756b" stroke-width="3.1" fill="none" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="91.0" cy="159.8" r="4.4" fill="#00756b" stroke="#f6f9fc" stroke-width="1.2"/>
+<circle cx="150.8" cy="158.6" r="4.4" fill="#00756b" stroke="#f6f9fc" stroke-width="1.2"/>
+<circle cx="210.6" cy="163.3" r="4.4" fill="#00756b" stroke="#f6f9fc" stroke-width="1.2"/>
+<circle cx="270.4" cy="155.7" r="4.4" fill="#00756b" stroke="#f6f9fc" stroke-width="1.2"/>
+<circle cx="330.2" cy="157.8" r="4.4" fill="#00756b" stroke="#f6f9fc" stroke-width="1.2"/>
+<circle cx="390.0" cy="158.0" r="4.4" fill="#00756b" stroke="#f6f9fc" stroke-width="1.2"/>
+<circle cx="449.8" cy="155.2" r="4.4" fill="#00756b" stroke="#f6f9fc" stroke-width="1.2"/>
+<circle cx="509.6" cy="156.2" r="4.4" fill="#00756b" stroke="#f6f9fc" stroke-width="1.2"/>
+<circle cx="569.4" cy="157.7" r="4.4" fill="#00756b" stroke="#f6f9fc" stroke-width="1.2"/>
+<circle cx="629.2" cy="208.8" r="4.4" fill="#00756b" stroke="#f6f9fc" stroke-width="1.2"/>
+<circle cx="689.0" cy="150.2" r="4.4" fill="#00756b" stroke="#f6f9fc" stroke-width="1.2"/>
+<circle cx="748.8" cy="158.0" r="4.4" fill="#00756b" stroke="#f6f9fc" stroke-width="1.2"/>
+<circle cx="808.6" cy="164.3" r="4.4" fill="#00756b" stroke="#f6f9fc" stroke-width="1.2"/>
+<circle cx="868.4" cy="158.6" r="4.4" fill="#00756b" stroke="#f6f9fc" stroke-width="1.2"/>
+<circle cx="928.2" cy="158.9" r="4.4" fill="#00756b" stroke="#f6f9fc" stroke-width="1.2"/>
+<circle cx="988.0" cy="158.0" r="4.4" fill="#00756b" stroke="#f6f9fc" stroke-width="1.2"/>
+<circle cx="629.2" cy="208.8" r="5.5" fill="#ac5016" stroke="#f6f9fc" stroke-width="1.2"/>
+<text x="643.2" y="224.8" font-size="16" text-anchor="start" font-weight="650" fill="#ac5016">606.2 MB/s</text>
+<text x="643.2" y="254.8" font-size="15" text-anchor="start" font-weight="450" fill="#476079">第 10 段出现停顿</text>
+<text x="34.0" y="389.0" font-size="20" text-anchor="start" font-weight="660" fill="#142d46">380 个文件的混合工程</text>
+<text x="1017.0" y="389.0" font-size="19" text-anchor="end" font-weight="650" fill="#00756b">644.3 → 704.9 MB/s</text>
+<text x="69.0" y="573.0" font-size="14" text-anchor="end" font-weight="420" fill="#476079">300</text>
+<polyline points="86.0,568.0 998.0,568.0" stroke="#dae4ed" stroke-width="1.2" fill="none" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="69.0" y="520.0" font-size="14" text-anchor="end" font-weight="420" fill="#476079">500</text>
+<polyline points="86.0,515.0 998.0,515.0" stroke="#dae4ed" stroke-width="1.2" fill="none" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="69.0" y="467.0" font-size="14" text-anchor="end" font-weight="600" fill="#ac5016">700</text>
+<polyline points="86.0,462.0 998.0,462.0" stroke="#ac5016" stroke-width="1.2" fill="none" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="4 6"/>
+<text x="69.0" y="414.0" font-size="14" text-anchor="end" font-weight="420" fill="#476079">900</text>
+<polyline points="86.0,409.0 998.0,409.0" stroke="#dae4ed" stroke-width="1.2" fill="none" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="91.0" y="620.0" font-size="14" text-anchor="middle" font-weight="440" fill="#476079">1</text>
+<text x="150.8" y="620.0" font-size="14" text-anchor="middle" font-weight="440" fill="#476079">2</text>
+<text x="210.6" y="620.0" font-size="14" text-anchor="middle" font-weight="440" fill="#476079">3</text>
+<text x="270.4" y="620.0" font-size="14" text-anchor="middle" font-weight="440" fill="#476079">4</text>
+<text x="330.2" y="620.0" font-size="14" text-anchor="middle" font-weight="440" fill="#476079">5</text>
+<text x="390.0" y="620.0" font-size="14" text-anchor="middle" font-weight="440" fill="#476079">6</text>
+<text x="449.8" y="620.0" font-size="14" text-anchor="middle" font-weight="440" fill="#476079">7</text>
+<text x="509.6" y="620.0" font-size="14" text-anchor="middle" font-weight="440" fill="#476079">8</text>
+<text x="569.4" y="620.0" font-size="14" text-anchor="middle" font-weight="440" fill="#476079">9</text>
+<text x="629.2" y="620.0" font-size="14" text-anchor="middle" font-weight="440" fill="#476079">10</text>
+<text x="689.0" y="620.0" font-size="14" text-anchor="middle" font-weight="440" fill="#476079">11</text>
+<text x="748.8" y="620.0" font-size="14" text-anchor="middle" font-weight="440" fill="#476079">12</text>
+<text x="808.6" y="620.0" font-size="14" text-anchor="middle" font-weight="440" fill="#476079">13</text>
+<text x="868.4" y="620.0" font-size="14" text-anchor="middle" font-weight="440" fill="#476079">14</text>
+<text x="928.2" y="620.0" font-size="14" text-anchor="middle" font-weight="440" fill="#476079">15</text>
+<text x="988.0" y="620.0" font-size="14" text-anchor="middle" font-weight="440" fill="#476079">16</text>
+<polyline points="91.0,572.0 150.8,461.6 210.6,460.3 270.4,465.8 330.2,461.1 390.0,460.6 449.8,461.0 509.6,461.2 569.4,460.4 629.2,459.7 689.0,460.1 748.8,460.9 808.6,461.5 868.4,459.1 928.2,461.5 988.0,461.0" stroke="#7c8ca8" stroke-width="2.3" fill="none" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="91.0" cy="572.0" r="3.5" fill="#7c8ca8" stroke="#f6f9fc" stroke-width="1.2"/>
+<circle cx="150.8" cy="461.6" r="3.5" fill="#7c8ca8" stroke="#f6f9fc" stroke-width="1.2"/>
+<circle cx="210.6" cy="460.3" r="3.5" fill="#7c8ca8" stroke="#f6f9fc" stroke-width="1.2"/>
+<circle cx="270.4" cy="465.8" r="3.5" fill="#7c8ca8" stroke="#f6f9fc" stroke-width="1.2"/>
+<circle cx="330.2" cy="461.1" r="3.5" fill="#7c8ca8" stroke="#f6f9fc" stroke-width="1.2"/>
+<circle cx="390.0" cy="460.6" r="3.5" fill="#7c8ca8" stroke="#f6f9fc" stroke-width="1.2"/>
+<circle cx="449.8" cy="461.0" r="3.5" fill="#7c8ca8" stroke="#f6f9fc" stroke-width="1.2"/>
+<circle cx="509.6" cy="461.2" r="3.5" fill="#7c8ca8" stroke="#f6f9fc" stroke-width="1.2"/>
+<circle cx="569.4" cy="460.4" r="3.5" fill="#7c8ca8" stroke="#f6f9fc" stroke-width="1.2"/>
+<circle cx="629.2" cy="459.7" r="3.5" fill="#7c8ca8" stroke="#f6f9fc" stroke-width="1.2"/>
+<circle cx="689.0" cy="460.1" r="3.5" fill="#7c8ca8" stroke="#f6f9fc" stroke-width="1.2"/>
+<circle cx="748.8" cy="460.9" r="3.5" fill="#7c8ca8" stroke="#f6f9fc" stroke-width="1.2"/>
+<circle cx="808.6" cy="461.5" r="3.5" fill="#7c8ca8" stroke="#f6f9fc" stroke-width="1.2"/>
+<circle cx="868.4" cy="459.1" r="3.5" fill="#7c8ca8" stroke="#f6f9fc" stroke-width="1.2"/>
+<circle cx="928.2" cy="461.5" r="3.5" fill="#7c8ca8" stroke="#f6f9fc" stroke-width="1.2"/>
+<circle cx="988.0" cy="461.0" r="3.5" fill="#7c8ca8" stroke="#f6f9fc" stroke-width="1.2"/>
+<polyline points="91.0,569.8 150.8,443.1 210.6,439.9 270.4,442.1 330.2,443.6 390.0,442.1 449.8,444.3 509.6,436.2 569.4,443.3 629.2,442.6 689.0,440.0 748.8,441.5 808.6,442.3 868.4,439.1 928.2,439.7 988.0,441.0" stroke="#00756b" stroke-width="3.1" fill="none" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="91.0" cy="569.8" r="4.4" fill="#00756b" stroke="#f6f9fc" stroke-width="1.2"/>
+<circle cx="150.8" cy="443.1" r="4.4" fill="#00756b" stroke="#f6f9fc" stroke-width="1.2"/>
+<circle cx="210.6" cy="439.9" r="4.4" fill="#00756b" stroke="#f6f9fc" stroke-width="1.2"/>
+<circle cx="270.4" cy="442.1" r="4.4" fill="#00756b" stroke="#f6f9fc" stroke-width="1.2"/>
+<circle cx="330.2" cy="443.6" r="4.4" fill="#00756b" stroke="#f6f9fc" stroke-width="1.2"/>
+<circle cx="390.0" cy="442.1" r="4.4" fill="#00756b" stroke="#f6f9fc" stroke-width="1.2"/>
+<circle cx="449.8" cy="444.3" r="4.4" fill="#00756b" stroke="#f6f9fc" stroke-width="1.2"/>
+<circle cx="509.6" cy="436.2" r="4.4" fill="#00756b" stroke="#f6f9fc" stroke-width="1.2"/>
+<circle cx="569.4" cy="443.3" r="4.4" fill="#00756b" stroke="#f6f9fc" stroke-width="1.2"/>
+<circle cx="629.2" cy="442.6" r="4.4" fill="#00756b" stroke="#f6f9fc" stroke-width="1.2"/>
+<circle cx="689.0" cy="440.0" r="4.4" fill="#00756b" stroke="#f6f9fc" stroke-width="1.2"/>
+<circle cx="748.8" cy="441.5" r="4.4" fill="#00756b" stroke="#f6f9fc" stroke-width="1.2"/>
+<circle cx="808.6" cy="442.3" r="4.4" fill="#00756b" stroke="#f6f9fc" stroke-width="1.2"/>
+<circle cx="868.4" cy="439.1" r="4.4" fill="#00756b" stroke="#f6f9fc" stroke-width="1.2"/>
+<circle cx="928.2" cy="439.7" r="4.4" fill="#00756b" stroke="#f6f9fc" stroke-width="1.2"/>
+<circle cx="988.0" cy="441.0" r="4.4" fill="#00756b" stroke="#f6f9fc" stroke-width="1.2"/>
+<circle cx="91.0" cy="569.8" r="5.5" fill="#ac5016" stroke="#f6f9fc" stroke-width="1.2"/>
+<text x="153.0" y="557.8" font-size="16" text-anchor="start" font-weight="650" fill="#ac5016">293.2 MB/s</text>
+<text x="153.0" y="535.8" font-size="15" text-anchor="start" font-weight="450" fill="#476079">首段完成了 353 个文件的覆写</text>
+<text x="35.0" y="650.0" font-size="15" text-anchor="start" font-weight="450" fill="#476079">横轴为分段序号，纵轴为 MB/s。虚线标记 700 MB/s。整体速度按完整耗时计算，含文件同步与关闭。</text>
+</g>
+</svg>

@@ -100,6 +100,27 @@ def independent(commands, f, prior):
     return len(expected)
 
 
+def independent_project(commands, image, prior):
+    """A separate NTFS reader must see the final project and all older files."""
+    run(commands["ntfsfix"], "-n", image)
+    folder = "/工程索引/"
+    listing = run(commands["ntfsls"], "-a", "-p", folder, image).decode().splitlines()
+    names = {f"{prefix}asset-{i}.bin" for prefix in ("", "._") for i in range(1, 161)}
+    require(set(listing) - {".", ".."} == names, "project directory differs")
+    for i in range(160):
+        name = f"asset-{i+1}.bin"
+        revision = int(i % 3 == 2)
+        n = 1253 + i * 9317 % 32768 + revision * 197
+        content = bytes([9 + revision * 77 + i]) * n
+        companion = bytes([i + 1]) * 4096
+        require(run(commands["ntfscat"], image, folder + name) == content, "changed project content")
+        require(run(commands["ntfscat"], image, folder + "._" + name) == companion, "changed companion")
+    for name, n in prior:
+        require(run(commands["ntfscat"], image, "/" + name) == shake_256(name.encode()).digest(n),
+                "project changed a pre-existing file")
+    print(f"Independent project checks: 320 files, {len(prior)} prior files and ntfsfix -n OK", flush=True)
+
+
 def paths(location):
     out = {}
     for name in ["mkntfs", "ntfsls", "ntfscp", "ntfscat", "ntfsfix"]:
@@ -171,6 +192,9 @@ def main():
                     flush=True,
                 )
                 independent(commands, result, prior if i else [])
+                project = base / f"project-{i}.img"
+                print(run(args.bin / "project_index_case", image, project).decode().strip(), flush=True)
+                independent_project(commands, project, prior if i else [])
                 if not i and sector == 512 and cluster == 4096:
                     print(
                         run(args.bin / "process_case", image).decode().strip(),

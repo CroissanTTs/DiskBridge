@@ -156,7 +156,7 @@ void Writer::retire(Record& item) {
     put16(vacant.prefix,18,0);put16(vacant.prefix,22,0);
     put16(vacant.prefix,48,read16(item.prefix,read16(item.prefix,4)));
     save(vacant);
-    slotBit(item.index,false);
+    slotBit(item.index,SlotChange::release);
 }
 void Writer::remove(U64 parent,std::u16string_view name,U64 ref) {
     edit([&]{

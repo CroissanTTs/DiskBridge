@@ -18,6 +18,10 @@ struct TrayVolume: Sendable, Equatable {
     var readOnly:Bool
     var blocked:Bool
     var session:AccessState?
+    var mountedBy:String? = nil
+    var directMode:String? = nil
+    var directTip:String? = nil
+    var partitionBytes:UInt64? = nil
     var mounted:Bool { !mount.isEmpty }
 
     func grantAllowed(_ module:ModuleReport?) ->Bool {
@@ -41,12 +45,14 @@ struct TrayVolume: Sendable, Equatable {
         session?.token==current.session?.token && session?.identity==current.session?.identity
     }
     var mode:String {
+        if let directMode {return directMode}
         if !mounted{return "未挂载"}
         if session?.mode=="stopped" || blocked{return "受保护"}
         if let session, (session.mode=="read-only") != readOnly {return "状态待核实"}
         return readOnly ? "只读":"可读写"
     }
     var tip:String?{
+        if let directTip {return directTip}
         guard let s=session else{return nil}
         if s.mode=="stopped"{return "写入已停止，请保留本机日志"}
         if s.recovery != nil {return "已恢复中断的事务，请核对近期文件"}
@@ -110,7 +116,7 @@ enum Catalog {
                             result.append(Partition(whole:whole,device:volume,apfs:true))
                         }
                     }
-                }else if ["Microsoft Basic Data","Windows_NTFS","Windows_FAT_32","DOS_FAT_32","DOS_FAT_16","Apple_HFS","Apple_HFSX","Apple_UFS","ExFAT"].contains(type) {
+                }else if ["Microsoft Basic Data","EBD0A0A2-B9E5-4433-87C0-68B6B72699C7","Windows_NTFS","Windows_FAT_32","DOS_FAT_32","DOS_FAT_16","Apple_HFS","Apple_HFSX","Apple_UFS","ExFAT"].contains(type) {
                     result.append(Partition(whole:whole,device:id,apfs:false))
                 }
             }
@@ -164,10 +170,14 @@ enum Catalog {
         }
         let raw=cleanLabel(d["VolumeName"] as? String ?? "")
         let active=try activeMount(device:child.device,path:mount)
+        #if DISKBRIDGE_DIRECT
+        let requested:AccessState?=nil
+        #else
         let requested=active?.kind==filesystemType ? try? Selection(child.device,mount).read():nil
+        #endif
         let type=((d["FilesystemType"] as? String) ?? "").lowercased()
         let fs:String
-        if requested != nil || type.contains("ntfs") || type.contains("volisle"){fs="NTFS"}
+        if requested != nil || type.contains("ntfs") || type.contains("volisle") || active?.kind=="ntfs" || active?.kind==filesystemType || active?.kind=="volisle"{fs="NTFS"}
         else if child.apfs {fs="APFS"}
         else if type=="exfat" {fs="exFAT"}
         else if type=="msdos" && !mount.isEmpty {fs="FAT"}
@@ -177,7 +187,8 @@ enum Catalog {
             ((active?.kind==filesystemType || type==filesystemType) && requested==nil)
         try requireValid(try registryID(child.whole)==connection && registryID(child.device)==media,ESTALE)
         return TrayVolume(child:child,connection:connection,media:media,name:raw.isEmpty ? child.device:raw,mount:mount,
-            format:fs,readOnly:active?.readOnly != false || d["WritableVolume"] as? Bool != true,blocked:blocked,session:requested)
+            format:fs,readOnly:active?.readOnly != false || d["WritableVolume"] as? Bool != true,blocked:blocked,session:requested,mountedBy:active?.kind,
+            partitionBytes:(d["Size"] as? NSNumber)?.uint64Value)
     }
     static func refresh(_ expected:TrayVolume)throws -> TrayVolume{
         let current=try snapshots().filter{expected.sameMount(as:$0)}

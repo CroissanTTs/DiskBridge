@@ -12,6 +12,13 @@ struct Media {
     virtual void read(U64 offset,Out result)=0;
     virtual void readFile(U64 offset,Out result,U64,bool=false){read(offset,result);}
     virtual void writeNew(U64 offset,View source){write(offset,source);}
+    // Only after durable rollback intent and a completed payload barrier.
+    // All pages are disjoint. Return with no borrowed buffer or I/O in flight.
+    virtual bool parallelPublication()const{return false;}
+    struct ProtectedPage { U64 base; View data; };
+    virtual void writeProtected(std::span<const ProtectedPage> pages) {
+        for(auto& page:pages)write(page.base,page.data);
+    }
     virtual void drain(){}
     virtual bool failed()const{return false;}
     virtual void write(U64,View){fail(EROFS,"read only media");}

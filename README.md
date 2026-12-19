@@ -1,14 +1,72 @@
-# 盘桥 · DiskBridge
+# 盘桥 · Disk Bridge
 
-盘桥帮你在 Mac 和 Windows 之间搬运、核对和恢复移动硬盘上的照片、视频与文档。项目还提供用 Swift 和 C++20 编写的 macOS NTFS 文件系统扩展源码。
+**在 Mac 上用访达读写外接 NTFS 硬盘。** 首次授权并启用后，盘桥会自动检查新接入的数据卷。通过检查即可从根目录打开已有文件、编辑、保存和移动，无需逐盘选择或使用终端。
 
-[下载 0.3.0 预览版](https://github.com/CroissanTTs/DiskBridge/releases/tag/v0.3.0) · [构建与测试](docs/BUILD.md) · [实盘测试](docs/TESTS.md) · [MIT 许可](LICENSE)
+[**下载 Disk Bridge 0.4.0 · Apple 芯片 Mac**](https://github.com/CroissanTTs/DiskBridge/releases/download/v0.4.0/DiskBridge-0.4.0-49-mac-arm64.pkg) · [安装指南](docs/NTFS-DIRECT.md#安装与授权) · [卸载包](https://github.com/CroissanTTs/DiskBridge/releases/download/v0.4.0/DiskBridge-0.4.0-49-mac-arm64-Remove.pkg) · [SHA-256](https://github.com/CroissanTTs/DiskBridge/releases/download/v0.4.0/SHA256SUMS.txt) · [测试数据](https://github.com/CroissanTTs/DiskBridge/releases/download/v0.4.0/DiskBridge-0.4.0-tests.zip) · [源码构建](docs/BUILD.md#disk-bridge-菜单栏版) · [MIT](LICENSE)
 
-> **先看这里**
->
-> GitHub 提供的两个 ZIP 都是文件工具。它们使用操作系统已有的卷访问权限。Mac 版不含可直接启用的 NTFS 写入扩展，Windows 版不含 APFS 驱动。首次使用建议先点“开始本机演练”，整个流程无需外接硬盘。
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/direct/ready-dark.png">
+  <img src="docs/direct/ready-light.png" width="334" alt="Disk Bridge 菜单栏示例，Data 卷可读写，可暂停自动写入或安全推出">
+</picture>
+
+## 首次使用
+
+适用于 **Apple 芯片、macOS 26.4 或更新版本**。本机 APFS 日志位置至少需 5 GiB 可用空间。请先备份重要文件，关闭可能同时接管同一个卷的其他 NTFS 驱动。
+
+1. 打开安装包并按系统提示确认。可执行文件采用 ad hoc 封装，安装器没有 Developer ID 签名或 Apple 公证。本机 Gatekeeper 评估拒绝了无发布签名的安装器。下载后系统可能会阻止打开。请核实来源并阅读 [Apple 安全说明](https://support.apple.com/zh-cn/102445)。
+2. 打开 Disk Bridge，根据说明前往「完全磁盘访问权限」，只开启 **DiskBridge Access**。接入一块外接 NTFS 数据盘，点「验证权限」，再点「完成并启用」。没有合适的盘时可稍后继续。
+3. 保持菜单栏程序运行。看到「可读写」就能在访达使用整卷。macOS 将本机私有挂载入口归为网络宗卷，应用首次访问时可能另行询问权限。用完请保存、关闭文件，在菜单栏安全推出，等待核验结束。
+
+**适用范围** · 盘桥只接管通过检查的外接 NTFS 数据分区。内置盘、Windows 系统卷、被其他驱动占用的卷及无法安全写入的布局均不会自动开放写入。APFS 和 exFAT 由系统照常处理。备份和历史版本恢复由[独立文件工具](#独立文件工具)提供。
+
+## 第 49 版验证范围
+
+首个公开菜单栏版已解除指定测试盘和 `Bench` 目录限制。两个同名 NTFS 镜像已验证根目录读写、原位修改、跨目录替换、重开读取和卷间隔离。模拟中断后重试，64 GiB 单文件和 380 文件工程均通过完整读回。
+
+**下方实盘速度来自此前的受限版本。** 第 49 版沿用第 47 版选出的 6 路、1 MiB 写入配置。第 48、49 版在四组模拟负载下的读写和同步计数一致。尚未复测第 49 版的外置 SSD 持续速度或另一台 Mac 的全新安装。[本版测试与限制](docs/NTFS-DIRECT.md#第-49-版验证) · [数据索引和复算方法](docs/bench/README.md) · [下载对比表](https://github.com/CroissanTTs/DiskBridge/releases/download/v0.4.0/direct-comparison-20261219.csv)
 
 ## 外置 SSD 实测
+
+### Disk Bridge 菜单栏版 · 64 GiB 实盘测试
+
+**第 47 版的单文件覆写为 782.3 MB/s，380 文件混合工程覆写为 704.9 MB/s。** 两项在本轮均超过 700 MB/s，均未超过 800 MB/s。工程首次创建仍为 522.6 MB/s。
+
+2026 年 12 月 19 日，M5 Mac、16 GiB 内存、macOS 26.5.1。同一块 512.1 GB 外置 NTFS SSD，USB 10 Gb/s，GPT 数据分区，512 字节逻辑扇区。每个受限版本各测一轮。表中速度单位为 MB/s，按应用完成操作的总时长计算，写入包括同步和关闭文件。
+
+| 版本 | 工作量 | 新写 | 读取 | 整体覆写 | 覆写后读回 |
+|---|---|---:|---:|---:|---:|
+| 47 | 64 GiB 单文件 | 869.1 | 948.3 | 782.3 | 963.3 |
+| 47 | 64 GiB 混合工程，380 个文件 | 522.6 | 940.0 | 704.9 | 943.3 |
+| 44 | 64 GiB 单文件 | 719.2 | 966.8 | 716.5 | 967.0 |
+| 44 | 64 GiB 混合工程，380 个文件 | 466.0 | 943.6 | 644.3 | 952.1 |
+| 43 | 64 GiB 单文件 | 699.2 | 947.2 | 700.6 | 961.2 |
+| 43 | 64 GiB 混合工程，380 个文件 | 472.2 | 935.0 | 628.3 | 953.8 |
+| 42 | 64 GiB 单文件 | 752.7 | 959.6 | 740.6 | 962.1 |
+| 42 | 64 GiB 混合工程，380 个文件 | 487.6 | 943.7 | 661.7 | 951.8 |
+
+第 47 版相较第 44 版的两项覆写分别快 9.2% 和 9.4%。首次读回分别慢 1.9% 和 0.4%。第 47 版在重新格式化和冷却后测试，卷布局、温度和 SSD 缓存都会影响单轮结果。没有同盘 64 GiB 的 APFS 数据，无法据此认定达到 APFS 的八成。
+
+第 47 版还完成 98 次临时文件替换、282 次工程文件局部写回和 1 次大文件局部写回。切回 macOS 原生只读驱动后，381 个文件的长度、文件记录和内容校验全部通过。[安装、原始计时与限制](docs/NTFS-DIRECT.md) · [第 47 版 38 项实测](docs/bench/direct-47-20261219.csv) · [逐段速度图](docs/bench/direct-44-47-20261219.svg) · [第 47 版队列对照](docs/bench/direct-47-queue-20261219.csv)
+
+第 44 版另有 [8、16、32 GiB 同盘 APFS 对照](docs/bench/direct-44-apfs-20261219.csv) 和 [8 GiB APFS 复测](docs/bench/direct-44-apfs-repeat-20261219.csv)。这些档位尚未用第 47 版重测。[第 44 版 64 GiB 数据](docs/bench/direct-44-20261219.csv) · [第 43 版数据](docs/bench/direct-43-20261219.csv) · [第 42 版数据](docs/bench/direct-42-20261219.csv)
+
+### 同盘 APFS 对照
+
+第 44 版与原生 APFS 在同一块 SSD 上分两次格式化，单位为 MB/s。每格按 **NTFS / APFS** 排列。8 GiB 单文件列出两次 APFS 结果，NTFS 数据只测了一次。64 GiB 缺少同盘 APFS 测量。
+
+| 文件与容量 | 首次读回 | 新写 | 整体覆写 | 覆写占 APFS |
+|---|---:|---:|---:|---:|
+| 8 GiB 单文件 | 967.3 / 935.7 | 803.9 / 433.8 | 714.4 / 439.8 | 162.4% |
+| 8 GiB 单文件，APFS 复测 | 967.3 / 929.5 | 803.9 / 902.2 | 714.4 / 902.5 | 79.2% |
+| 16 GiB 单文件 | 973.6 / 921.8 | 699.7 / 729.1 | 720.7 / 961.2 | 75.0% |
+| 32 GiB 单文件 | 969.2 / 911.9 | 719.9 / 933.6 | 717.4 / 940.1 | 76.3% |
+| 8 GiB 工程 | 793.2 / 910.6 | 138.6 / 792.4 | 390.3 / 738.6 | 52.8% |
+| 16 GiB 工程 | 884.8 / 923.5 | 235.1 / 813.7 | 497.4 / 855.2 | 58.2% |
+| 32 GiB 工程 | 929.4 / 911.2 | 353.6 / 847.0 | 598.2 / 831.2 | 72.0% |
+
+### 早期的免个人证书实验
+
+在 USB 10 Gb/s、512.1 GB 外接 NTFS SSD 上，实验程序对 1 GiB、2 GiB 和 3,800 MiB 文件各覆写三次。**9 次全部超过 800 MB/s，最低 841.9 MB/s，中位数 871.5 MB/s。** 1 GiB 首次新写为 795.1 MB/s。这组测试使用早期的本机 ad hoc 实验程序，单次文件较小，测试流程与第 49 版不同。[测试方法与限制](docs/NTFS-LOCAL.md) · [两轮逐次数据](docs/bench/local-ntfs-20261219.csv)
 
 ### 第 39 版大文件覆盖
 
@@ -58,18 +116,22 @@
 
 [查看完整规格、持续写入、小文件与恢复结果](docs/TESTS.md) · [查看 100 条逐轮数据](docs/bench/measurements-0.3.0.csv) · [下载 CSV](https://github.com/CroissanTTs/DiskBridge/releases/download/v0.3.0/measurements-0.3.0.csv)
 
+## 独立文件工具
+
+[0.3.0 文件工具预览版](https://github.com/CroissanTTs/DiskBridge/releases/tag/v0.3.0) 支持复制、核对和加密备份，按操作系统现有权限工作。需要在访达写 NTFS 时，请使用页面顶部的菜单栏安装包。
+
 ![盘桥文件工具的设备总览，包含安全复制、文件核对、版本备份和新盘验收](docs/overview.png)
 
-## 选择下载包
+### 文件工具下载
 
 | 设备 | 下载 | 完整解压后 |
 |---|---|---|
 | Apple 芯片 Mac | [Mac 文件工具](https://github.com/CroissanTTs/DiskBridge/releases/download/v0.3.0/DiskBridge-0.3.0-mac-arm64-files.zip) | 双击 `启动盘桥.command`。保留同目录的隐藏文件夹。最小化、隐藏或关闭窗口后，点击菜单栏桥形图标，选择 **打开菜单**。选择“退出盘桥”可结束进程。 |
 | Windows x64 | [Windows 文件工具](https://github.com/CroissanTTs/DiskBridge/releases/download/v0.3.0/DiskBridge-0.3.0-win-x64.zip) | 双击 `DiskBridge.exe`。请将程序、资源和依赖放在同一目录。 |
 
-本次发布没有使用盘桥的代码签名证书，Mac 包未经 Apple 公证。系统可能阻止打开。若受到安全策略限制，请保留系统保护设置，停止运行并核实来源。下载后可用 [SHA256SUMS.txt](https://github.com/CroissanTTs/DiskBridge/releases/download/v0.3.0/SHA256SUMS.txt) 检查压缩包是否完整。散列本身不认证发布者身份。
+0.3.0 文件工具没有使用盘桥的代码签名证书，Mac 包未经 Apple 公证。系统可能阻止打开。若受到安全策略限制，请保留系统保护设置，停止运行并核实来源。下载后可用 [SHA256SUMS.txt](https://github.com/CroissanTTs/DiskBridge/releases/download/v0.3.0/SHA256SUMS.txt) 检查压缩包是否完整。散列本身不认证发布者身份。
 
-## 从一次复制到一次恢复
+### 从一次复制到一次恢复
 
 1. 在“安全复制”中选择源目录和新位置。盘桥会在复制后读回，核对文件内容。
 2. 在“文件核对”中导出 SHA-256 清单并另存，以后可以检查内容变化、新增项和缺失项。正常编辑也会产生差异。
@@ -79,7 +141,9 @@
 
 支持范围是普通文件和目录。Windows 备用数据流、完整权限、特殊链接、操作系统启动分区及整盘结构都不属于普通文件备份范围。
 
-## 在 Finder 中写入 NTFS
+## 旧版 FSKit 开发方案
+
+以下仅适用于 0.3.0 开发分支的系统扩展。0.4.0 菜单栏版无需启用 FSKit 扩展或自行申请开发证书。两种实现不要同时接管同一个卷。
 
 [原生菜单栏程序](macos/Menu)、[FSKit 扩展](macos/Extension)和[NTFS 引擎](native)可独立构建。驱动通过 [Apple 的 FSKit 权限](https://developer.apple.com/documentation/bundleresources/entitlements/com.apple.developer.fskit.fsmodule)访问文件系统。本机开发配置涉及[适用的描述文件](https://developer.apple.com/documentation/technotes/tn3125-inside-code-signing-provisioning-profiles)，没有随 ZIP 分发。
 

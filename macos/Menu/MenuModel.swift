@@ -5,6 +5,9 @@ enum MenuAction:Sendable,Equatable {
     case open(TrayVolume),permit(TrayVolume,Bool),eject([TrayVolume])
     case protectEvents(TrayVolume)
     case tools,settings,refresh,quit
+    #if DISKBRIDGE_DIRECT
+    case automatic,privacy,background
+    #endif
 }
 
 

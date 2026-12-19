@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
 import Foundation
+#if !DISKBRIDGE_DIRECT
 @preconcurrency import FSKit
+#endif
 
 struct ModuleReport:Codable,Sendable,Equatable{
     let installed:Bool
@@ -9,6 +11,7 @@ struct ModuleReport:Codable,Sendable,Equatable{
     let groupAvailable:Bool
     let otherNTFS:Bool
 
+    #if !DISKBRIDGE_DIRECT
     static func inspect() async throws -> ModuleReport {
         let modules=try await FSClient.shared.installedExtensions
         let active=modules.filter{$0.bundleIdentifier==moduleID}
@@ -26,6 +29,7 @@ struct ModuleReport:Codable,Sendable,Equatable{
         return ModuleReport(installed:!active.isEmpty,enabled:active.count==1 && active[0].isEnabled,
             locationMatches:same,groupAvailable:(try? AccessStore()) != nil,otherNTFS:conflict)
     }
+    #endif
 }
 
 func decoded<T>(_ value:inout T) throws -> String {
@@ -36,6 +40,7 @@ func decoded<T>(_ value:inout T) throws -> String {
     }
 }
 
+#if !DISKBRIDGE_DIRECT
 final class Selection {
     private let fd:Int32
     private let device:String
@@ -107,3 +112,4 @@ final class Selection {
     }
 }
 
+#endif

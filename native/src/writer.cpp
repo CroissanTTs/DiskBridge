@@ -56,7 +56,57 @@ void Writer::changeFlag(bool dirty) {
     sync();
     view.flags^=1u;
 }
-void Writer::save(Record& r) {
+// Project builds and disk images can grow many files in lockstep. When a
+// new run would overflow an otherwise valid, single-record file, coalesce a
+// bounded group of adjacent virtual extents. Never rewrite a whole large file
+// or allocate an attribute list. Before publication, the old extents still
+// belong to the previous version and cannot be reused in this transaction.
+bool Writer::coalesce(Record& item) {
+    auto& stream=item.need(dataType);
+    const auto& runs=stream.runs;
+    const auto& g=view.g;
+    if(!stream.external || stream.flags || stream.lowest || runs.size()<2)return false;
+    constexpr U64 budget=16*1024*1024;
+    size_t begin=0,stop=0,left=0;
+    U64 total=0,best=0;
+    for(size_t i=0;i<runs.size();++i) {
+        if(!runs[i].count || runs[i].lcn==hole)return false;
+        total=add(total,runs[i].count);
+        while(total>budget/g.cluster)total-=runs[left++].count;
+        const auto count=i+1-left;
+        if(count>stop-begin || (count==stop-begin && total<best)){
+            begin=left;stop=i+1;best=total;
+        }
+    }
+    if(stop-begin<2)return false;
+    const auto first=runs[begin].vcn;
+    auto location=pool.contiguous(best,add(runs.back().lcn,runs.back().count));
+    if(!location)return false;
+    Runs merged,retired;
+    for(size_t i=0;i<runs.size();++i){
+        if(i==begin)append(merged,{{first,*location,best}});
+        if(i>=begin && i<stop)retired.push_back(runs[i]);
+        else append(merged,{runs[i]});
+    }
+    Record trial=item;
+    auto& next=trial.need(dataType);
+    next.setRuns(std::move(merged),stream.logical,stream.valid,g.cluster);
+    check(next.allocated==stream.allocated,EIO,"coalesced extent length");
+    try{(void)trial.wire(g);}catch(const Fault& f){if(f.number==ENOSPC)return false;throw;}
+
+    const U64 start=mul(first,g.cluster);
+    const U64 visible=start<stream.valid?std::min(stream.valid-start,mul(best,g.cluster)):0;
+    Bytes copy(up(visible,g.cluster));
+    if(visible)view.range(stream,start,Out(copy).first(visible));
+    const auto taken=pool.take(best,first,*location);
+    check(taken.size()==1 && taken.front().lcn==*location,EIO,"coalesced allocation changed");
+    if(visible)tx.fresh(mul(*location,g.cluster),copy);
+    pool.give(retired);
+    stream=std::move(next);
+    return true;
+}
+
+void Writer::save(Record& r,bool growing) {
     for(auto& hint:hints)if(hint.mapping && refIndex(hint.parent)==r.index)hint.mapping.reset();
     auto& g=view.g;
     Bytes raw;
@@ -73,7 +123,10 @@ void Writer::save(Record& r) {
                 if(a.type!=security && !(a.type==dataType && a.name==macStream))continue;
                 if(!candidate || a.value.size()>candidate->value.size())candidate=&a;
             }
-            if(!candidate)throw;
+            if(!candidate){
+                if(growing && coalesce(r)){growing=false;continue;}
+                throw;
+            }
             auto bytes=std::move(candidate->value);
             resizeMapping(pool,g,*candidate,bytes.size(),bytes.size());
             mappedWrite(tx,g,*candidate,0,bytes);
@@ -86,13 +139,16 @@ void Writer::save(Record& r) {
     r.prefix=copyOf(slice(fixed,0,r.prefix.size()));
 }
 
-void Writer::slotBit(U64 n,bool set) {
+void Writer::slotBit(U64 n,SlotChange change) {
+    const bool set=change!=SlotChange::release;
+    bool mftChanged=change==SlotChange::extend;
     check(n>=(set?64u:32u) && n<2097152,ENOSPC,"unsupported record count");
     auto& bitmapAttr=view.mft.need(bitmap);
     auto map=view.get(bitmapAttr,1024*1024);
     auto start=n/8;
     if(start>=map.size()) {
         check(set && bitmapAttr.external,EIO,"invalid MFT bitmap");
+        mftChanged=true;
         auto before=map.size();
         map.resize(up(start+1,8));
         resizeMapping(pool,view.g,bitmapAttr,map.size(),map.size(),true);
@@ -101,8 +157,14 @@ void Writer::slotBit(U64 n,bool set) {
     check(bit(map,n)!=set,EIO,"inconsistent MFT bitmap");
     setBit(map,n,set);
     if(bitmapAttr.external)mappedWrite(tx,view.g,bitmapAttr,start,slice(map,start,1));
-    else bitmapAttr.setValue(std::move(map));
-    save(view.mft);
+    else {
+        bitmapAttr.setValue(std::move(map));
+        mftChanged=true;
+    }
+    // Updating a bit in an existing nonresident bitmap changes its data
+    // page only. Keep record zero and its mirror intact unless an attribute
+    // or the MFT itself also changed.
+    if(mftChanged)save(view.mft);
 }
 
 Record Writer::reserve(bool folder) {
@@ -136,7 +198,7 @@ Record Writer::reserve(bool folder) {
         put16(r.prefix,16,std::max(1u,refSerial(old.reference())));
         put16(r.prefix,48,read16(old.prefix,read16(old.prefix,4)));
     }
-    slotBit(n,true);
+    slotBit(n,n>=current?SlotChange::extend:SlotChange::reuse);
     return r;
 }
 
@@ -361,8 +423,14 @@ bool Writer::redirect(Record& item,U64 offset,View input) {
     auto& proposed=trial.need(dataType);
     proposed.setRuns(std::move(next),data.logical,data.valid,g.cluster);
     check(proposed.allocated==data.allocated && !old.empty(),EIO,"invalid replacement span");
-    try { (void)trial.wire(g); }
-    catch(const Fault& f){if(f.number==ENOSPC)return false;throw;}
+    try {
+        auto wire=trial.wire(g);
+        // Random edits can spend every spare byte of the MFT record on
+        // redirected runs. Leave room for later growth and metadata. A
+        // rewrite that rejoins old fragments needs no extra reservation.
+        if(proposed.runs.size()>data.runs.size() && proposed.runs.size()>4 &&
+           g.record-read32(wire,24)<256)return false;
+    }catch(const Fault& f){if(f.number==ENOSPC)return false;throw;}
 
     auto allocation=pool.take(count,first,*place);
     check(allocation.size()==1 && allocation.front().lcn==*place,EIO,"allocation probe changed");
@@ -436,6 +504,6 @@ void Writer::changeData(Record& item,U64 offset,View input,U64 size) {
         }
         writePart(offset,input);
     }
-    touch(item);save(item);updateParent(item);
+    touch(item);save(item,true);updateParent(item);
 }
 } // namespace db

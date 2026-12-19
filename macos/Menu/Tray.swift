@@ -14,23 +14,7 @@ import AppKit
     private var renderedBusy=false
 
     func applicationDidFinishLaunching(_ notification:Notification) {
-        let icon=NSImage(size:NSSize(width:19,height:18),flipped:true){_ in
-            let path=NSBezierPath()
-            path.lineWidth=2.1
-            path.lineCapStyle = .round
-            path.move(to:.init(x:2.5,y:10.6))
-            path.curve(to:.init(x:16.5,y:10.6),controlPoint1:.init(x:2.5,y:0),controlPoint2:.init(x:16.5,y:0))
-            path.move(to:.init(x:6.5,y:10.6))
-            path.curve(to:.init(x:12.5,y:10.6),controlPoint1:.init(x:6.5,y:5.6),controlPoint2:.init(x:12.5,y:5.6))
-            for x in [2.0,11.8]{
-                path.move(to:.init(x:x,y:14.4))
-                path.line(to:.init(x:x+5.2,y:14.4))
-            }
-            NSColor.black.setStroke()
-            path.stroke()
-            return true
-        }
-        icon.isTemplate=true
+        let icon=StatusIcon.image()
         status.button?.image=icon
         status.button?.toolTip="盘桥"
         status.button?.setAccessibilityLabel("盘桥")

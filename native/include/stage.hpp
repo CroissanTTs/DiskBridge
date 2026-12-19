@@ -49,6 +49,15 @@ class Stage final:public Media {
     U64 submitted=0;
     bool editing=false;
     bool broken=false;
+    // One edit under exclusive ownership. A record or directory page
+    // previously inspected by this edit is also its exact before-image.
+    static constexpr size_t slots=8;
+    std::array<U64,slots> sourceAt{};
+    std::unique_ptr<Page[]> source;
+    size_t nextSource=0;
+    void dropSources() noexcept;
+    const Page* known(U64 base) const;
+    void readSource(U64 at,Out result);
     Edit& touch(U64 base);
 public:
     explicit Stage(Media& disk,Witness& witness):raw(disk),log(witness){}

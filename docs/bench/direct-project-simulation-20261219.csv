@@ -1,0 +1,9 @@
+build,operation,primary_files,companions_created,transactions,media_read_calls,media_write_calls,protected_4KiB_pages,fresh_bytes,index_pages,unchanged_index_pages,unchanged_mft_or_mirror_records,sync_calls
+44,create,160,160,640,7914,4964,4656,3170304,2169,658,600,1280
+45,create,160,160,640,7314,3521,3398,3170304,1511,0,0,1280
+44,overwrite,160,0,160,2647,905,1094,0,160,0,0,320
+45,overwrite,160,0,160,2082,480,1094,0,160,0,0,320
+44,restore,160,0,160,2647,905,1094,0,160,0,0,320
+45,restore,160,0,160,2082,480,1094,0,160,0,0,320
+44,replace,53,0,159,3763,1957,1908,835584,1113,912,212,318
+45,replace,53,0,159,3551,804,784,835584,201,0,0,318

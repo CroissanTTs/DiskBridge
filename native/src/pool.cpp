@@ -60,8 +60,20 @@ Preflight audit(const Inspector& fs,bool ownedDirty) {
     auto root=fs.slot(5);
     check(!(read32(root.need(si).value,32)&0x4e00u) && !root.find(reparse),
           EROFS,"compressed or special root");
-    for(auto& e:fs.directory(root))
-        check(fs.compare(e.name(),u"hiberfil.sys")!=0,EROFS,"possible Windows hibernation");
+    // Also runs on the ledger's reconstructed view, before any rollback
+    // writes. Case comparisons use this volume's own NTFS upcase table.
+    for(const auto& e:fs.directory(root)) {
+        const auto name=e.name();
+        check(fs.compare(name,u"hiberfil.sys")!=0,EROFS,"possible Windows hibernation");
+        for(auto marker:{u"bootmgr",u"pagefile.sys",u"swapfile.sys"})
+            check(fs.compare(name,marker)!=0,EROFS,"system volume");
+        if(fs.compare(name,u"Windows")==0){
+            auto item=fs.open(e.ref);
+            check(e.user() && fs.belongs(item,root.reference(),name),EIO,"unconfirmed system directory");
+            if(item.directory())for(const auto& child:fs.directory(item))
+                check(fs.compare(child.name(),u"System32")!=0,EROFS,"system volume");
+        }
+    }
     auto records=fs.get(fs.mft.need(bitmap),4*1024*1024);
     check(m.valid==m.logical && m.logical<=2ULL*1024*1024*1024 && records.size()*8>=m.valid/g.record,
           ENOTSUP,"unsupported MFT capacity");
@@ -161,6 +173,7 @@ void Pool::begin() {
 void Pool::cancel() noexcept {
     if(!active)return;
     for(auto it=steps.rbegin();it!=steps.rend();++it){
+        invalidate(it->at,it->n);
         for(U64 i=it->at;i<it->at+it->n;++i) {
             setBit(used,i,!it->taking);
             if(!it->taking)setBit(held,i,false);
@@ -179,8 +192,10 @@ void Pool::accept() {
 }
 void Pool::releaseCommitted() {
     check(tx.ready() && !tx.changed() && !active,EIO,"early allocation reuse");
-    for(auto r:retired)
+    for(auto r:retired){
+        invalidate(r.lcn,r.count);
         for(U64 i=r.lcn;i<r.lcn+r.count;++i)setBit(held,i,false);
+    }
     retired.clear();
 }
 void Pool::change(U64 at,U64 n,bool taking) {
@@ -192,6 +207,7 @@ void Pool::change(U64 at,U64 n,bool taking) {
         tx.relinquish(mul(at,g.cluster),mul(n,g.cluster));
     }
     steps.push_back({at,n,taking});
+    invalidate(at,n);
     for(U64 c=at;c<at+n;++c) {
         setBit(used,c,taking);
         if(!taking)setBit(held,c,true);
@@ -201,8 +217,54 @@ void Pool::change(U64 at,U64 n,bool taking) {
     auto start=at/8,end=ceilDiv(at+n,8);
     mappedWrite(tx,g,attr,start,slice(used,start,end-start));
 }
-// Optional copy-on-write allocations should not force a volume scan or a
-// partial allocation just to find out the old mapping should be kept.
+// One summary per 8192 clusters, built lazily on a miss. The maximum
+// supported volume needs at most 512 KiB. Cache only search hints. take()
+// still checks both bitmaps before making any allocation.
+void Pool::invalidate(U64 at,U64 n) noexcept {
+    if(regions.empty())return;
+    for(U64 i=at/regionSize;i<=(at+n-1)/regionSize;++i)
+        regions[i].longest=UINT16_MAX;
+}
+std::optional<U64> Pool::distant(U64 n) const {
+    if(regions.empty()){
+        try {regions.resize(ceilDiv(g.blocks,regionSize));}
+        catch(const std::bad_alloc&){return {};}
+    }
+    U64 carry=0,choice=0,best=0;
+    auto consider=[&](U64 at,U64 length){
+        if(length>best){best=length;choice=at;}
+    };
+    for(U64 i=0;i<regions.size();++i){
+        const auto first=i*regionSize;
+        const auto end=std::min(first+regionSize,g.blocks);
+        auto& span=regions[i];
+        if(span.longest==UINT16_MAX){
+            U64 run=0;
+            span.longest=span.offset=span.prefix=span.suffix=0;
+            for(U64 at=first;at<end;){
+                const unsigned mask=unsigned(used[at/8])|unsigned(held[at/8]);
+                // Whole empty or occupied bytes dominate ordinary bitmaps.
+                if(at && at%8==0 && end-at>=8 && (mask==0||mask==255)){
+                    run=mask?0:run+8;at+=8;
+                }else{
+                    run=at && !(mask&(1u<<(at%8)))?run+1:0;
+                    ++at;
+                }
+                if(run==at-first)span.prefix=std::uint16_t(run);
+                if(run>span.longest){
+                    span.longest=std::uint16_t(run);
+                    span.offset=std::uint16_t(at-first-run);
+                }
+            }
+            span.suffix=std::uint16_t(run);
+        }
+        consider(first-carry,carry+span.prefix);
+        consider(first+span.offset,span.longest);
+        carry=span.prefix==end-first?carry+span.prefix:span.suffix;
+    }
+    if(best<n)return {};
+    return choice;
+}
 std::optional<U64> Pool::contiguous(U64 n,U64 following) const {
     check(active && n,EPERM,"allocation probe outside edit");
     if(n>available || available-n<ceilDiv(1024*1024,g.cluster))return {};
@@ -225,7 +287,7 @@ std::optional<U64> Pool::contiguous(U64 n,U64 following) const {
             ++at;
         }
     }
-    return {};
+    return distant(n);
 }
 Runs Pool::take(U64 n,U64 first,U64 preferred,bool forMft) {
     check(active,EPERM,"allocation outside edit");

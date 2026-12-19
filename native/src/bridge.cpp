@@ -118,7 +118,11 @@ struct DBVolume {
     bool stopped()const{return pipe.failed() || (writer && (writer->failed() || (started && !writer->active())));}
     const Inspector& fs()const{return writer?writer->fs():*reader;}
     explicit DBVolume(const DBDevice& dev,const char* ident,const char* folder,unsigned workers):
+#if defined(DISKBRIDGE_QUEUE_TRIAL) || defined(DISKBRIDGE_DIRECT_IO)
+        medium(dev),pipe(medium,workers,true) {
+#else
         medium(dev),pipe(medium,workers) {
+#endif
         check(ident && medium.token()==ident,ESTALE,"device identity changed");
         if(folder){
             check(dev.write && dev.flush,EROFS,"read only resource");
@@ -228,6 +232,19 @@ int db_sync(DBVolume* v){
         if(v->started)v->writer->sync();
     });
 }
+#ifdef DISKBRIDGE_QUEUE_TRIAL
+int db_trial_queue(DBVolume* v,unsigned workers,size_t bytes){
+    return db_trial_queue_mode(v,workers,bytes,0);
+}
+int db_trial_queue_mode(DBVolume* v,unsigned workers,size_t bytes,int alignStreams){
+    return route(v,[&]{
+        v->usable();
+        check(v->writer && v->started && !v->writer->pending(),EBUSY,"commit required");
+        check(alignStreams==0 || alignStreams==1,EINVAL,"invalid trial alignment");
+        v->pipe.trialQueue(workers,bytes,alignStreams==1);
+    });
+}
+#endif
 int db_review(const DBDevice* io,const char* expected,const char* folder){
     return initial([&]{
         require(io && expected && folder && !io->write && !io->flush);

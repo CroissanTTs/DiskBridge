@@ -238,8 +238,6 @@ def make_icon(stage, output):
     icons.mkdir()
     for width in (16, 32, 128, 256, 512):
         for scale in (1, 2):
-            if width * scale > 512:  # Menu extra draws its own template at screen scale.
-                continue
             size = str(width * scale)
             suffix = "@2x" if scale == 2 else ""
             name = icons / f"icon_{width}x{width}{suffix}.png"

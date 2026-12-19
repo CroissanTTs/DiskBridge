@@ -55,6 +55,11 @@ int db_mount(const DBDevice *,const char *expected,const char *journal,unsigned 
 void db_drop(DBVolume *);
 int db_finish(DBVolume *);
 int db_sync(DBVolume *);
+#ifdef DISKBRIDGE_QUEUE_TRIAL
+// The private test worker alone uses this, after a durable, idle commit.
+int db_trial_queue(DBVolume *,unsigned workers,size_t blockBytes);
+int db_trial_queue_mode(DBVolume *,unsigned workers,size_t blockBytes,int alignStreams);
+#endif
 // Quick probes validate the read path to the root. Only the full preflight
 // and writable mount may authorize any changes.
 int db_readable(DBVolume *);

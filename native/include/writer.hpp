@@ -32,8 +32,10 @@ class Writer {
     void retire(Record&);
     void changeFlag(bool dirty);
     void edit(const std::function<void()>& action);
-    void save(Record&);
-    void slotBit(U64 number,bool set);
+    bool coalesce(Record&);
+    void save(Record&,bool growing=false);
+    enum class SlotChange { release, reuse, extend };
+    void slotBit(U64 number,SlotChange change);
     Record reserve(bool folder);
     void addSecurity(Record& child,const Record& parent);
     void updateParent(Record& child);

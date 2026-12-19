@@ -1,0 +1,120 @@
+// SPDX-License-Identifier: MIT
+import Foundation
+
+/// Consent belongs to a scope, never to a device name or to an older,
+/// narrower grant. Remember a pause without discarding verified access.
+enum AccessScope {
+    case whole
+    #if DISKBRIDGE_DIRECT_TRIAL || DISKBRIDGE_SETUP_TESTS
+    case trial
+    #endif
+    #if DISKBRIDGE_DIRECT_TRIAL
+    static let current = Self.trial
+    #else
+    static let current = Self.whole
+    #endif
+
+    var key: String {
+        #if DISKBRIDGE_DIRECT_TRIAL || DISKBRIDGE_SETUP_TESTS
+        if self == .trial { return "trialExternalNTFS" }
+        #endif
+        return "automaticExternalNTFS.fullVolume.v1"
+    }
+    var approvedKey: String { key + ".authorized" }
+    func approved(in read: (String) -> Bool) -> Bool { read(approvedKey) }
+
+    var explanation: String {
+        switch self {
+        #if DISKBRIDGE_DIRECT_TRIAL || DISKBRIDGE_SETUP_TESTS
+        case .trial: "实测版只显示测试盘上的临时 Bench 文件夹。原盘其他文件不会出现在此入口。"
+        #endif
+        case .whole: "启用后，所有通过检查的外接 NTFS 数据卷均可在访达整卷读写，无需逐盘选择。"
+        }
+    }
+}
+
+/// Opening Settings is not evidence of access. Only the installed broker's
+/// read-only check on a live external NTFS attachment can unlock Finish.
+struct AccessSetup {
+    enum Phase { case intro, settings, waiting, checking, denied, changed, unavailable, verified, complete }
+    enum Result: Sendable { case granted, denied, changed, unavailable }
+    private(set) var phase: Phase
+    private var generation: UInt64 = 0
+    private var confirming = false
+    var complete: Bool { phase == .complete }
+
+    init(complete: Bool = false) { phase = complete ? .complete : .intro }
+
+    mutating func openSettings() {
+        guard !complete && phase != .checking && phase != .verified else { return }
+        phase = .settings
+    }
+    mutating func verify() {
+        guard !complete && phase != .checking && phase != .verified else { return }
+        phase = .waiting
+    }
+    mutating func begin(attached: Bool) -> UInt64? {
+        guard phase == .waiting && attached else { return nil }
+        confirming = false
+        generation &+= 1
+        phase = .checking
+        return generation
+    }
+    @discardableResult
+    mutating func result(_ value: Result, ticket: UInt64) -> Bool {
+        guard phase == .checking && generation == ticket else { return false }
+        switch value {
+        case .granted: phase = confirming ? .complete : .verified
+        case .denied: phase = .denied
+        case .changed: phase = .changed
+        case .unavailable: phase = .unavailable
+        }
+        return true
+    }
+    mutating func confirm() -> UInt64? {
+        guard phase == .verified else { return nil }
+        generation &+= 1
+        confirming = true
+        phase = .checking
+        return generation
+    }
+    mutating func catalogUnavailable() {
+        if phase == .waiting { phase = .unavailable }
+    }
+    mutating func postpone() {
+        guard !complete else { return }
+        phase = .intro
+    }
+    mutating func revoke() {
+        generation &+= 1
+        phase = .denied
+    }
+}
+
+// Only the system broker opens a device. The child has a fixed identity,
+// accepts no user path and exits before releasing its verification result.
+enum AccessCheck {
+    static func run(device: String, media: UInt64, connection: UInt64) -> AccessSetup.Result {
+        let job = Process()
+        job.executableURL = Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers/DiskBridgeVolume")
+        job.arguments = [device, String(media), String(connection), "--check-access"]
+        job.environment = ["PATH": "/usr/bin:/bin:/usr/sbin:/sbin", "LC_ALL": "C"]
+        job.standardInput = FileHandle.nullDevice
+        job.standardOutput = FileHandle.nullDevice
+        job.standardError = FileHandle.nullDevice
+        let ended = DispatchSemaphore(value: 0)
+        job.terminationHandler = { _ in ended.signal() }
+        do { try job.run() } catch { return .unavailable }
+        if ended.wait(timeout: .now() + 20) == .timedOut {
+            if job.isRunning { job.terminate() }
+            return .unavailable
+        }
+        guard job.terminationReason == .exit else { return .unavailable }
+        switch job.terminationStatus {
+        case 0: return .granted
+        case 77: return .denied
+        case 75: return .changed
+        default: return .unavailable
+        }
+    }
+}

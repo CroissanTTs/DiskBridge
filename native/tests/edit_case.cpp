@@ -1,21 +1,6 @@
 #include "writer.hpp"
-#include "test_device.hpp"
+#include "publish_overlay.hpp"
 using namespace db;
-static void publish(RAMChanges& disk,const char* name){
-    auto fd=open(name,O_CREAT|O_EXCL|O_NOFOLLOW|O_RDWR,0600);
-    CHECK(fd>=0 && disk.capacity()<=1024ull*1024*1024);
-    CHECK(ftruncate(fd,off_t(disk.capacity()))==0);
-    for(U64 pos=0;pos<disk.capacity();) {
-        U64 n=std::min<U64>(1024*1024,disk.capacity()-pos);
-        Bytes bytes=disk.base.get(pos,n);
-        if(std::any_of(bytes.begin(),bytes.end(),[](auto c){return c!=0;}))
-            CHECK(pwrite(fd,bytes.data(),n,off_t(pos))==ssize_t(n));
-        pos+=n;
-    }
-    for(auto& [pos,bytes]:disk.diff)
-        CHECK(pwrite(fd,bytes.data(),bytes.size(),off_t(pos))==ssize_t(bytes.size()));
-    CHECK(fsync(fd)==0 && close(fd)==0);
-}
 int main(int argc,char** argv){
     CHECK(argc==2 || argc==3);
     try {
@@ -78,7 +63,7 @@ int main(int argc,char** argv){
         CHECK(after.get(after.open(bin).need(dataType))==data);
         CHECK(after.directory(after.open(grand)).size()==125);
         CHECK(witness.saves==witness.completions && witness.saves>=3);
-        if(argc==3)publish(disk,argv[2]);
+        if(argc==3)publishOverlay(disk,argv[2]);
         std::cout<<"NTFS create, append, resize, partial overwrite, growing MFT and 125 children OK\n";
     }catch(const Fault& f){std::cerr<<f.what()<<" "<<f.number<<"\n";return 1;}
 }

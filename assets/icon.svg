@@ -1,17 +1,59 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
-<defs>
- <linearGradient id="base" x1=".18" y1="0" x2=".9" y2="1"><stop stop-color="#4b91ff"/><stop offset=".56" stop-color="#235ee4"/><stop offset="1" stop-color="#1339b7"/></linearGradient>
- <linearGradient id="sheen" x1=".7" y1="0" x2=".25" y2=".96"><stop stop-color="white" stop-opacity=".35"/><stop offset="1" stop-color="#71a7ff" stop-opacity="0"/></linearGradient>
- <linearGradient id="arc"><stop stop-color="#f0fbff"/><stop offset="1" stop-color="#fff"/></linearGradient>
- <linearGradient id="cyan"><stop stop-color="#51ebd5"/><stop offset="1" stop-color="#9bfff3"/></linearGradient>
-</defs>
-<rect x="78" y="84" width="868" height="868" rx="206" fill="#0b226b" opacity=".07"/>
-<rect x="83" y="85" width="858" height="858" rx="204" fill="#081c61" opacity=".15"/>
-<rect x="88" y="80" width="848" height="848" rx="200" fill="url(#base)"/>
-<rect x="93" y="85" width="838" height="838" rx="196" fill="none" stroke="url(#sheen)" stroke-width="10"/>
-<g fill="none" stroke-linecap="round" stroke-width="91">
-<path d="M246 588v-64a266 241 0 0 1 532 0v64" stroke="#113c9b" opacity=".23" transform="translate(0 14)"/>
-<path d="M246 588v-64a266 241 0 0 1 532 0v64" stroke="url(#arc)"/>
-<path d="M422 548a90 90 0 0 1 180 0" stroke="url(#cyan)"/>
-</g><rect x="191" y="670" width="275" height="95" rx="47" fill="white"/><rect x="558" y="670" width="275" height="95" rx="47" fill="url(#cyan)"/>
+  <title>Disk Bridge</title>
+  <defs>
+    <linearGradient id="shell" x1="0.18" y1="0" x2="0.76" y2="1">
+      <stop stop-color="#377c99"/><stop offset=".34" stop-color="#155077"/>
+      <stop offset=".69" stop-color="#143253"/><stop offset="1" stop-color="#0a1a37"/>
+    </linearGradient>
+    <radialGradient id="sky" cx=".85" cy=".12" r=".98">
+      <stop stop-color="#4edec5" stop-opacity=".58"/><stop offset=".57" stop-color="#388fa1" stop-opacity=".16"/><stop offset="1" stop-color="#143253" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="edge" x2=".13" y2="1">
+      <stop stop-color="#eaffff" stop-opacity=".56"/><stop offset=".38" stop-color="#9de8f2" stop-opacity=".16"/><stop offset=".87" stop-color="#5176a1" stop-opacity=".08"/><stop offset="1" stop-color="#598baf" stop-opacity=".5"/>
+    </linearGradient>
+    <linearGradient id="span" x1=".1" y1=".05" x2=".2" y2="1">
+      <stop stop-color="#ffffff"/><stop offset=".5" stop-color="#eaf8ff"/><stop offset="1" stop-color="#aac8db"/>
+    </linearGradient>
+    <linearGradient id="metal" x1=".35" y1="0" x2=".58" y2="1">
+      <stop stop-color="#faffff"/><stop offset=".5" stop-color="#edf9ff"/><stop offset=".98" stop-color="#b1cada"/>
+    </linearGradient>
+    <linearGradient id="teal" x1=".25" y1="0" x2=".6" y2="1">
+      <stop stop-color="#c6fff4"/><stop offset=".52" stop-color="#64f5d5"/><stop offset="1" stop-color="#26ccbb"/>
+    </linearGradient>
+    <path id="plate" d="M512 82H388C281 82 227 91 180 125 144 151 118 186 103 228 86 275 82 315 82 391v242c0 96 7 151 40 202 23 35 53 62 91 78 43 20 98 29 175 29h248c77 0 132-9 175-29 38-16 68-43 91-78 33-51 40-106 40-202V391c0-76-4-116-21-163-15-42-41-77-77-103-47-34-101-43-208-43Z"/>
+    <path id="arch" d="M226 536C226 366 290 274 396 274C507 274 586 377 648 531Q659 559 628 559H572Q555 559 547 543C490 426 447 370 399 370C349 370 321 418 321 536Q321 559 299 559H248Q226 559 226 536Z"/>
+    <linearGradient id="back" x1=".02" y1=".36" x2=".94" y2=".86">
+      <stop stop-color="#a4ffef"/><stop offset=".47" stop-color="#33e9cf"/><stop offset=".8" stop-color="#0b878b"/><stop offset="1" stop-color="#61eece"/>
+    </linearGradient>
+    <rect id="drive" width="632" height="157" rx="61"/>
+    <g id="indicator">
+      <circle r="21" cy="3" fill="#ffffff" fill-opacity=".6"/>
+      <circle r="21" fill="#112e4a"/>
+      <circle r="10" fill="#6cfae5"/>
+    </g>
+  </defs>
+  <use href="#plate" transform="translate(0 12)" fill="#0b2543" opacity=".1"/>
+  <use href="#plate" transform="translate(0 6)" fill="#0b2543" opacity=".17"/>
+  <use href="#plate" fill="url(#shell)"/>
+  <use href="#plate" fill="url(#sky)"/>
+  <use href="#plate" fill="none" stroke="url(#edge)" stroke-width="7"/>
+  <g transform="translate(0 -10)">
+    <g transform="translate(1024 0) scale(-1 1)">
+      <use href="#arch" fill="#070f28" opacity=".17" transform="translate(0 16)"/>
+      <use href="#arch" fill="#099a99" transform="translate(0 8)"/>
+      <use href="#arch" fill="url(#back)" stroke="#8af4df" stroke-opacity=".3" stroke-width="4"/>
+    </g>
+    <use href="#arch" fill="#061124" opacity=".17" transform="translate(0 16)"/>
+    <use href="#arch" fill="#4a89a3" transform="translate(0 9)"/>
+    <use href="#arch" fill="url(#span)" stroke="#fff" stroke-opacity=".5" stroke-width="4"/>
+  </g>
+  <g transform="translate(196 610)">
+    <use href="#drive" fill="#010e21" y="25" opacity=".32"/>
+    <use href="#drive" fill="#7096af" y="10"/>
+    <use href="#drive" fill="url(#metal)" stroke="#fff" stroke-width="4" stroke-opacity=".5"/>
+    <rect x="64" y="59" width="178" height="46" rx="23" fill="#fff" opacity=".65"/>
+    <rect x="64" y="55" width="178" height="46" rx="23" fill="#142d47"/>
+    <rect x="81" y="69" width="144" height="18" rx="9" fill="#426077"/>
+    <use href="#indicator" x="541" y="78"/>
+  </g>
 </svg>

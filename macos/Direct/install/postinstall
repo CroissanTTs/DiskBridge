@@ -1,0 +1,19 @@
+#!/bin/sh
+# SPDX-License-Identifier: MIT
+set -eu
+[ "$3" = / ] || exit 1
+PATH=/usr/bin:/bin:/usr/sbin:/sbin
+export PATH
+menu='/Applications/Disk Bridge.app'
+access='/Library/PrivilegedHelperTools/DiskBridge Access.app'
+/usr/bin/codesign --verify --strict --deep "$menu"
+/usr/bin/codesign --verify --strict "$access"
+# RETIRE_PREDECESSOR
+/bin/launchctl bootstrap system /Library/LaunchDaemons/app.diskbridge.direct.access.plist
+uid=$(/usr/bin/stat -f %u /dev/console)
+if [ "$uid" -ge 501 ] && /bin/launchctl print "gui/$uid" >/dev/null 2>&1; then
+    # If interactive bootstrap is deferred, launchd will load it at next login.
+    /bin/launchctl bootstrap "gui/$uid" /Library/LaunchAgents/app.diskbridge.direct.menu.plist ||
+        echo "Open Disk Bridge from Applications or sign back in." >&2
+fi
+exit 0

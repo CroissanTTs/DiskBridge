@@ -53,11 +53,30 @@ python3 -B tools/macos.py full
 
 自行生成多格式样本需要 FFmpeg 和 [Python 测试依赖](../lab/native/requirements-fixtures.txt)。在单独的虚拟环境安装依赖后运行 `python3 -B lab/native/generate_media.py`。真实磁盘与原始 Windows 交接文件不在仓库中。
 
+## Disk Bridge 菜单栏版
+
+0.4.0 的菜单栏程序使用原生 AppKit、Swift 6 和 C++20。版本号和构建号见 `tools/direct.py`。`package.json` 仍描述独立的 0.3.0 文件工具。当前构建目标为 macOS 26.4 及以上，按构建机器的架构生成。需要 Xcode 命令行工具、CMake、Python 3 和已登录的图形会话。普通构建和界面测试都不需要个人 Apple 开发证书。
+
+在仓库根目录执行以下命令，仅构建、解包核对并测试，不安装服务、不挂载外接盘，也不保存分发包。
+
+```sh
+python3 -B tools/test_direct_setup.py
+python3 -B tools/direct.py --verify-only
+```
+
+第一条运行授权状态机、浅色与深色界面、按钮、后台事件处理和设备状态测试。第二条检查菜单程序、卷处理程序、磁盘服务、登录项、安装说明和卸载脚本。安装包内只允许这三个可执行文件，不含 `DiskBridgeCheck`、格式化工具或测试盘标识。
+
+如需本机构建，在隔离的测试环境使用 `python3 -B tools/direct.py`。安装包、对应的卸载包和 SHA-256 清单输出到 `dist/`。更新包需通过 `--upgrade-from` 指定上次使用的安装包，更新器会先匹配已安装的文件及版本。保留对应版本的卸载包。安装前先正常退出旧版，避免替换正在写盘的程序。
+
+应用使用 ad hoc 签名。安装器没有 Developer ID 签名或 Apple 公证。构建验证不会更改系统安全设置或应用权限。首次启用需在本机确认磁盘访问，见[安装与授权](NTFS-DIRECT.md#安装与授权)。首次公开安装包为 `DiskBridge-0.4.0-49-mac-arm64.pkg`。旧受限测试包的设置不能启用整卷访问。普通更新器拒绝改变授权范围。维护者的本机迁移包只接受已知的第 48 版，结果保留在忽略目录中，严禁分发。
+
+自动测试见[镜像实验](../lab/ntfs_local/README.md#构建与自动测试)。`python3 -B tools/check_direct_results.py` 可在没有 SSD 的情况下复算公开测速表，使用 Python 标准库。分发前核对安装包、移除包和测试数据的 SHA-256，并逐项检查发布清单。不得上传整个 `dist`、私有包、恢复日志或设备绑定信息。
+
 ## 本机开发扩展
 
 未配置盘桥的 FSKit 扩展时，Mac 文件工具不会改变 NTFS 卷的读写状态。只核对核心或运行公开文件工具无需 Apple 开发证书。
 
-需要在 Finder 中试用写入的开发者，请使用自己的 Apple 开发团队和可用的本机开发证书。该流程需要开发者自行配置标识和权限，不能使用其他设备的开发描述文件。
+希望自行运行旧版 FSKit 扩展的开发者，请使用自己的 Apple 开发团队和可用的本机开发证书。该流程需要开发者自行配置标识和权限，不能使用其他设备的开发描述文件。
 
 1. 确定可由自己团队使用的宿主标识。默认值 `app.diskbridge.desktop` 用于维护者的开发配置。若需更换，在自己的分支上同步调整 `macos/Common/Access.swift`、`macos/Menu/Companion.swift`、`tools/macos.py`、`scripts/package.mjs`、`scripts/inspect.mjs` 和 `src/core/native.ts` 中对应的 macOS 标识，保持扩展后缀 `.filesystem`、辅助工具后缀 `.control` 和 `.tools` 一致。
 2. 为扩展标识配置 [FSKit Module](https://developer.apple.com/documentation/bundleresources/entitlements/com.apple.developer.fskit.fsmodule)，确保共享应用组、团队和开发设备一致。使用 Xcode 配置本机开发描述文件。将 `DISKBRIDGE_PROFILE` 指向该文件的绝对路径。不要提交证书、私钥或描述文件。

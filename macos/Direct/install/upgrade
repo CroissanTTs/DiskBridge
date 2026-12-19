@@ -1,0 +1,41 @@
+#!/bin/sh
+# SPDX-License-Identifier: MIT
+# Generated for one explicitly supplied, verified predecessor. No fallback
+# to forced unmount, deleting an unknown bundle, or overwriting live code.
+set -eu
+[ "$3" = / ] || exit 1
+PATH=/usr/bin:/bin:/usr/sbin:/sbin
+export PATH
+menu='/Applications/Disk Bridge.app'
+access='/Library/PrivilegedHelperTools/DiskBridge Access.app'
+for base in /Applications /Library/PrivilegedHelperTools /Library/LaunchAgents /Library/LaunchDaemons
+do
+    [ ! -L "$base" ] || exit 1
+done
+idle() {
+    if /usr/bin/pgrep -x '(Disk Bridge|DiskBridgeDirect)' >/dev/null ||
+       /usr/bin/pgrep -f '^/Applications/(Disk Bridge|DiskBridge Direct)[.]app/Contents/Helpers/DiskBridgeVolume ' >/dev/null ||
+       /sbin/mount | /usr/bin/grep -F -q '/svc>:/DiskBridge-'; then
+        echo "Quit Disk Bridge after all volumes have been safely unmounted first." >&2
+        exit 1
+    fi
+}
+idle
+# CHECK_CONTENTS
+/usr/bin/codesign --verify --strict --deep "$menu"
+/usr/bin/codesign --verify --strict "$access"
+/usr/sbin/pkgutil --pkg-info app.diskbridge.direct.install | /usr/bin/grep -Fxq 'version: PREVIOUS_VERSION'
+uid=$(/usr/bin/stat -f %u /dev/console)
+[ "$uid" -ge 501 ] || exit 1
+# Unregister the two *idle* launch jobs before replacing their sealed executables.
+# The normal postinstall script brings back only the new jobs.
+for label in "gui/$uid/app.diskbridge.direct.menu" system/app.diskbridge.direct.access
+do
+    idle
+    if /bin/launchctl print "$label" >/dev/null 2>&1; then
+        /bin/launchctl bootout "$label"
+        if /bin/launchctl print "$label" >/dev/null 2>&1; then exit 1; fi
+    fi
+done
+idle
+exit 0

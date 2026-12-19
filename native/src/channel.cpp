@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 #include "channel.hpp"
+#include "stage.hpp"
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
@@ -44,6 +45,12 @@ struct Segment {
 struct Channel::Core {
     Media& raw;
     const size_t limit;
+#ifdef DISKBRIDGE_QUEUE_TRIAL
+    size_t writeSize=block;
+    bool alignStreams=false;
+#else
+    static constexpr size_t writeSize=block;
+#endif
     std::unique_ptr<Segment[]> ring;
     size_t head=0,count=0;
     // The owner alone can append to the next unsent slab. A read that
@@ -136,13 +143,20 @@ struct Channel::Core {
             if(count==limit)retire();
             auto& work=slot(count);
             if(!pending)work.reset(pos,0,true);
-            auto n=std::min(block-work.size,data.size());
+            size_t target=writeSize;
+#ifdef DISKBRIDGE_QUEUE_TRIAL
+            // A short prefix puts every following full request on its
+            // natural boundary. Never add padding or split a small edit.
+            if(alignStreams && !pending && data.size()>=writeSize)
+                target-=size_t(pos%writeSize);
+#endif
+            auto n=std::min(target-work.size,data.size());
             exclude(pos,n);
             copyIn(Out(work.data,block),work.size,data.first(n));
             work.size+=n;
             pending=true;
             stats.streamed+=n;
-            if(work.size==block)publish();
+            if(work.size==target)publish();
             data=data.subspan(n);pos+=n;
         }
     }
@@ -210,8 +224,23 @@ struct Channel::Core {
         }
     }
 };
-Channel::Channel(Media& m,unsigned p):core(std::make_unique<Core>(m,p)){}
+Channel::Channel(Media& m,unsigned p,bool together):core(std::make_unique<Core>(m,p)),grouped(together){}
 Channel::~Channel()=default;
+#ifdef DISKBRIDGE_QUEUE_TRIAL
+void Channel::trialQueue(unsigned workers,size_t bytes,bool aligned){
+    core->healthy();
+    check(workers>=1 && workers<=12 && (bytes==block || bytes==block/2 || bytes==block/4),
+          EINVAL,"invalid trial queue");
+    check(!core->pending && !core->count,EBUSY,"trial queue not idle");
+    // Build the replacement off to the side. No outstanding work, no
+    // volume state changes. Allocation failure leaves the old pool alive.
+    auto next=std::make_unique<Core>(core->raw,workers);
+    next->writeSize=bytes;
+    next->alignStreams=aligned;
+    next->stats=core->stats;
+    core.swap(next);
+}
+#endif
 U64 Channel::capacity()const{return core->raw.capacity();}
 void Channel::read(U64 offset,Out result) {
     check(within(capacity(),offset,result.size()),EIO,"read outside device");
@@ -231,6 +260,43 @@ void Channel::write(U64 offset,View source) {
     try {core->raw.write(offset,source);}
     catch(...){core->poison=true;throw;}
     core->stats.stored+=source.size();++core->stats.writes;
+}
+void Channel::writeProtected(std::span<const ProtectedPage> pages) {
+    if(!grouped)return Media::writeProtected(pages);
+    U64 end=0;
+    // Validate the entire set before any new I/O. Never let independent
+    // workers issue two overlapping writes, including at the ring wrap.
+    for(const auto& page:pages){
+        check(page.base>=end && !(page.base%pageBytes) && page.data.size()==pageBytes &&
+              within(capacity(),page.base,pageBytes),EINVAL,"invalid protected page");
+        end=page.base+pageBytes;
+    }
+    drain();
+    try{
+        auto& c=*core;
+        while(!pages.empty()){
+            // Pack directly into a queue slab. Page views point into the
+            // owner's transaction and must not outlive this call.
+            const auto base=pages.front().base;
+            size_t n=1;
+            while(n<pages.size() && n<block/pageBytes &&
+                  pages[n].base==base+n*pageBytes)++n;
+            if(c.count==c.limit)c.retire();
+            c.healthy();
+            auto& work=c.slot(c.count);
+            work.reset(base,n*pageBytes,true);
+            for(size_t i=0;i<n;++i)copyIn(work.span(),i*pageBytes,pages[i].data);
+            pages=pages.subspan(n);
+            c.submit();
+            c.stats.stored+=work.size;
+            ++c.stats.writes;
+        }
+        drain();
+    }catch(...){
+        core->finish();
+        core->poison=true;
+        throw;
+    }
 }
 void Channel::drain(){
     core->finish();core->healthy();

@@ -39,23 +39,33 @@ void pressure(Ledger& log,Media& disk,const Home& home) {
     CHECK(historySize(home)>=64*MiB);
 }
 
-// At the first device barrier a private draft may exist, but never a
-// published intent. At the second, recovery must already be possible.
+// The intent is rollback-only. It may be published while the controller
+// finishes the fresh payload. A failed first barrier must leave every
+// visible sector untouched. A failed second one must not confirm the host
+// batch. In both cases the previous generation must reopen byte for byte.
 void interruptedBarrier(Image& base,int point,bool stream){
     Home home;
     struct Probe:Interrupt {
         using Interrupt::Interrupt;
         path::path folder;
-        bool armed=false,overlap=false;
-        int number=0,stop=0;
+        bool armed=false,firstFinished=false;
+        int number=0,stop=0,visibleWrites=0;
+        void write(U64 at,View data)override{
+            if(armed){
+                check(firstFinished && number==1 && path::exists(folder/"pending") &&
+                      !path::exists(folder/"building"),EIO,"visible write before protection");
+                ++visibleWrites;
+            }
+            Interrupt::write(at,data);
+        }
         void sync()override{
             if(!armed)return;
             ++number;
-            const bool building=path::exists(folder/"building");
-            const bool pending=path::exists(folder/"pending");
-            check(number==1 ? building==overlap&&!pending : !building&&pending,
-                  EIO,"draft did not overlap the data barrier");
+            check((number==1 && !visibleWrites && !firstFinished) ||
+                  (number==2 && firstFinished && visibleWrites && path::exists(folder/"pending") &&
+                   !path::exists(folder/"building")),EIO,"unexpected publication order");
             if(number==stop)fail(ENXIO,"injected sync error");
+            firstFinished=true;
         }
     } disk(base);
     Bytes stable(MiB,0x32);
@@ -64,19 +74,43 @@ void interruptedBarrier(Image& base,int point,bool stream){
         Ledger log(home.folder,disk);log.recover();Writer w(disk,log);w.start();
         id=w.create(w.root(),u"fenced.dat",false);
         w.write(id,0,stable);w.sync();
+        disk.folder=session(home);
+        auto committed=[&]{
+            std::map<std::string,Digest> files;
+            for(auto& file:path::directory_iterator(disk.folder)){
+                auto name=file.path().filename().string();
+                if(name=="pending")continue;
+                CHECK(name.size()==17 && name.front()=='b');
+                std::ifstream f(file.path(),std::ios::binary);
+                Bytes wire(file.file_size());
+                f.read(reinterpret_cast<char*>(wire.data()),std::streamsize(wire.size()));
+                CHECK(f.good());
+                files.emplace(name,digest(wire));
+            }
+            return files;
+        };
+        auto prior=committed();
         w.write(id,0,Bytes(stream?MiB:pageBytes,0x51));
-        disk.overlap=stream;
-        disk.folder=session(home);disk.stop=point;disk.armed=true;
+        auto staged=disk.diff;
+        disk.stop=point;disk.armed=true;
         bool hit=false;
         try{w.sync();}catch(const Fault& e){if(e.number!=ENXIO)throw;hit=true;}
         CHECK(hit && disk.number==point && w.failed());
-        CHECK(path::exists(disk.folder/"pending")==(point==2));
-        CHECK(path::exists(disk.folder/"building")==(stream && point==1));
+        CHECK(disk.firstFinished==(point==2) && (disk.visibleWrites>0)==(point==2));
+        CHECK((staged==disk.diff)==(point==1));
+        CHECK(path::exists(disk.folder/"pending") && !path::exists(disk.folder/"building"));
+        CHECK(!prior.empty() && committed()==prior);
         disk.armed=false;
+        if(point==1){
+            Inspector visible(disk);
+            CHECK(visible.get(visible.open(id).need(dataType),stable.size())==stable);
+        }
     }
+    auto intact=disk.diff;
     CHECK(Ledger::review(home.folder,disk));
+    CHECK(intact==disk.diff);
     Ledger next(home.folder,disk);auto proof=next.recover();
-    CHECK(proof.adoptDirty && proof.rolledBack==(point==2));
+    CHECK(proof.adoptDirty && proof.rolledBack);
     Writer reopened(disk,next);reopened.start();
     CHECK(reopened.fs().get(reopened.fs().open(id).need(dataType),stable.size())==stable);
     reopened.finish();CHECK(!next.hasHistory());

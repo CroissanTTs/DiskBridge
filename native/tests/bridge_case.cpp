@@ -54,6 +54,9 @@ int main(int argc,char** argv) {
     CHECK(db_review(&readOnly,digest,tmp.folder.c_str())==ENOENT);
     CHECK(path::is_empty(tmp.folder));
     CHECK(!db_mount(&io,digest,nullptr,3,&session));
+#ifdef DISKBRIDGE_QUEUE_TRIAL
+    CHECK(db_trial_queue(session,4,1<<20)==EBUSY);
+#endif
     CHECK(!db_state(session,&state) && !state.writable && !state.started && !state.stopped);
     CHECK(!db_preflight(session));
     CHECK(!db_readable(session));
@@ -95,6 +98,20 @@ int main(int argc,char** argv) {
     CHECK(!db_read(session,file.ref,19,buffer,128,&gotten) && gotten==128 && same(buffer,Bytes(128)));
     Bytes payload(file.length,37);payload.back()=55;
     CHECK(!db_write(session,file.ref,0,payload.data(),payload.size()));
+#ifdef DISKBRIDGE_QUEUE_TRIAL
+    CHECK(db_trial_queue(session,6,1<<20)==EBUSY);
+    CHECK(!db_sync(session));
+    CHECK(db_trial_queue(session,1,5000)==EINVAL);
+    CHECK(db_trial_queue_mode(session,6,1<<20,2)==EINVAL);
+    DBMetrics before{},after{};
+    CHECK(!db_metrics(session,&before));
+    CHECK(!db_trial_queue(session,8,1<<18));
+    CHECK(!db_metrics(session,&after));
+    CHECK(before.streamed==after.streamed && before.barriers==after.barriers);
+    CHECK(!db_write(session,file.ref,0,payload.data(),payload.size()));
+    CHECK(!db_sync(session));
+    CHECK(!db_trial_queue(session,2,1<<19));
+#endif
     CHECK(!db_read(session,file.ref,file.length-11,buffer,128,&gotten) && gotten==11 && buffer[10]==55);
     cfg.size=65539;cfg.modified=131000000010000000;
     CHECK(!db_update(session,file.ref,&cfg,&found) && found.length==cfg.size && found.modified==cfg.modified);
@@ -112,6 +129,9 @@ int main(int argc,char** argv) {
     CHECK(!db_list(session,sub.ref,0,1,1,&names,collect));
     CHECK(names.size()==3 && names.contains("photo.mp4") && names.contains(".") && names.contains(".."));
     CHECK(!db_sync(session) && !db_finish(session));
+#ifdef DISKBRIDGE_QUEUE_TRIAL
+    CHECK(db_trial_queue(session,6,1<<20)==EIO);
+#endif
     db_drop(session);
     CHECK(!db_mount(&io,digest,tmp.folder.c_str(),2,&session));
     CHECK(!db_lookup(session,sub.ref,"photo.mp4",&found,actual,sizeof(actual)) && found.length==cfg.size);

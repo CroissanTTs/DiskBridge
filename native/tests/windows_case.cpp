@@ -23,11 +23,36 @@ Bytes sample(U64 length) {
     return record;
 }
 }
+// The same guard must run for a clean mount and the virtual filesystem
+// reconstructed by the recovery ledger. Only the disk overlay is modified.
+static void systemMarkers(Image& src) {
+    for (auto name : {u"BOOTMGR", u"PageFile.Sys", u"SWAPFILE.SYS", u"HiBerFil.syS", u"wiNDows"}) {
+        RAMChanges copy(src);
+        Observer witness;
+        Writer writer(copy,witness);
+        writer.start();
+        bool windows=std::u16string_view(name)==u"wiNDows";
+        auto top=writer.create(writer.root(),name,windows);
+        if (windows) {
+            writer.sync();
+            (void)audit(Inspector(copy),true);
+            writer.create(top,u"System32",true);
+        }
+        writer.sync();
+        const auto before=copy.diff;
+        REJECT(EROFS,audit(Inspector(copy),true));
+        CHECK(before==copy.diff);
+        writer.finish();
+        REJECT(EROFS,audit(Inspector(copy)));
+    }
+    std::cout<<"Windows boot, paging and system markers reject clean and recovery views OK\n";
+}
 int main(int argc,char**argv) {
     CHECK(argc==2);
     Image src(argv[1]);
     RAMChanges disk(src);
     try {
+        systemMarkers(src);
         Inspector base(disk);
         U64 marker=translate(base.g,base.mft.need(dataType),3*base.g.record).physical;
         auto volume=base.slot(3);

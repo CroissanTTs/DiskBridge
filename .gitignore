@@ -16,6 +16,7 @@
 *.der
 *.keychain*
 *.zip
+*.pkg
 *.dSYM/
 *.xcarchive/
 .env

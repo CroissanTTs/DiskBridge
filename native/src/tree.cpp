@@ -176,7 +176,19 @@ static void publishTree(const Inspector& fs,Stage& tx,Pool& pool,Record& folder,
         if(physical+g.index<=old) {
             fs.range(stream,physical,prior);
             if(has(prior,0,"INDX") && read16(prior,4)==40) {
-                put16(page,40,read16(prior,40));
+                const auto token=read16(prior,40);
+                // Encoding with the current update sequence checks the entire
+                // prior wire image, including sector trailers and their saved
+                // values. Leave a byte-identical INDX page and its sequence
+                // alone. Newly allocated pages always take the write path.
+                // Require an active slot in the old resident bitmap. For
+                // other index layouts use the original full-write path.
+                const bool wasLive=!map.external && i/8<map.value.size() && bit(map.value,i);
+                if(wasLive && token && token!=65535){
+                    put16(page,40,token-1u);
+                    if(protect(page)==prior)continue;
+                }
+                put16(page,40,token);
             }
         }
         auto wire=protect(page);

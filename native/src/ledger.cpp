@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 #include "ledger.hpp"
+#include "journal_limits.hpp"
 #include "pool.hpp"
 #include <CommonCrypto/CommonHMAC.h>
 #include <cstdlib>
@@ -14,9 +15,22 @@
 
 namespace db {
 namespace {
-constexpr U64 frameLimit=160*1024*1024;
+constexpr U64 frameLimit=journal_limits::maxFrame;
+static_assert(sizeof(Digest)==32 && pageBytes==4096);
+constexpr U64 rotationMinimum=64*1024*1024;
+constexpr U64 proofBudget=64*1024*1024;
+constexpr U64 rotationSpace=48*1024*1024;
+constexpr U64 rotationMaximum=proofBudget+rotationSpace;
+// Streaming copies can append one 32-byte receipt per 4 KiB. Keep the
+// existing record format and full barriers. Grow only receipt-heavy sessions,
+// and cap the active log even when a device never gets disconnected.
+
 constexpr U64 framePages=81920;
 constexpr U64 frameRanges=16384;
+constexpr U64 verifiedPages=4*1024*1024;
+// One last transaction can exceed the byte threshold. Its maximum number
+// of distinct pages is the receipt count plus the metadata page count.
+static_assert(rotationMaximum/sizeof(Digest)+framePages+16384<=verifiedPages);
 struct Handle {
     int fd=-1;
     explicit Handle(int num=-1):fd(num){}
@@ -67,46 +81,114 @@ void removeFile(int dir,const char* name) {
 void publish(int dir,const char* from,const char* to) {
     if(renameatx_np(dir,from,dir,to,RENAME_EXCL)<0)fail(errno,"cannot publish recovery entry");
 }
-// Only synchronize the unpublished local file on a worker. Filesystem
-// state and the device barrier stay on the volume owner. Always join the
-// worker before closing the fd, even if the device reports an error.
-void persistDraft(const Handle& draft,Media& device){
-    struct Request {
-        const Handle& file;
-        std::exception_ptr error;
-    } local{draft,{}};
-    auto group=dispatch_group_create();
-    if(!group){device.sync();draft.persist();return;}
-    dispatch_group_async_f(group,dispatch_get_global_queue(QOS_CLASS_DEFAULT,0),&local,
-        [](void* context) noexcept {
-            auto& job=*static_cast<Request*>(context);
-            try{job.file.persist();}catch(...){job.error=std::current_exception();}
-        });
-    std::exception_ptr failed;
-    try{device.sync();}catch(...){failed=std::current_exception();}
-    dispatch_group_wait(group,DISPATCH_TIME_FOREVER);
-    dispatch_release(group);
-    if(failed)std::rethrow_exception(failed);
-    if(local.error)std::rethrow_exception(local.error);
-}
-void saveFrame(Handle& dir,const char* name,View bytes,Media* device=nullptr) {
-    auto h=ordinary(dir.fd,"building",O_WRONLY|O_CREAT|O_EXCL);
+// Keep an open reference across both barriers. An unchanged directory
+// and key do not establish that the same rollback file is still there.
+struct Draft {
+    Handle file{-1};
+    struct stat written{};
+    void verify(const Handle& dir,const char* name)const{
+        const auto current=ordinary(dir.fd,name,O_RDONLY).info(false);
+        check(written.st_dev==current.st_dev && written.st_ino==current.st_ino &&
+              written.st_size==current.st_size && written.st_mtimespec.tv_sec==current.st_mtimespec.tv_sec &&
+              written.st_mtimespec.tv_nsec==current.st_mtimespec.tv_nsec,
+              EIO,"journal draft changed");
+    }
+};
+// Write a private, authenticated file before atomically publishing it.
+Draft writeDraft(const Handle& dir,const char* name,View bytes) {
+    auto h=ordinary(dir.fd,name,O_WRONLY|O_CREAT|O_EXCL);
     while(!bytes.empty()){
         auto n=write(h.fd,bytes.data(),bytes.size());
         if(n<0 && errno==EINTR)continue;
         if(n<=0)fail(n?errno:EIO,"short journal write");
         bytes=bytes.subspan(U64(n));
     }
-    if(device)persistDraft(h,*device);
-    else h.persist();
-    // Detect replacement while the device was flushing.
+    h.persist();
     auto written=h.info(false);
-    auto current=ordinary(dir.fd,"building",O_RDONLY).info(false);
-    check(written.st_dev==current.st_dev && written.st_ino==current.st_ino,
-          EIO,"journal draft changed");
+    Draft draft{std::move(h),written};
+    draft.verify(dir,name);
+    return draft;
+}
+Draft saveIntent(const Handle& dir,const char* name,View bytes) {
+    auto draft=writeDraft(dir,"building",bytes);
     publish(dir.fd,"building",name);
     dir.persist();
+    return draft;
 }
+
+// "pending" contains rollback data only. If power is lost at this point,
+// the new extents have no published references. They may all be absent.
+// Recovery validates the previous generation through the before-images and
+// never adopts a pending extent. Keep the file AND its directory durable,
+// wait for the first device barrier, and join before any metadata write.
+// The committed name is still published only after the second barrier.
+Draft saveFrame(const Handle& dir,const char* name,View bytes,Media* device=nullptr) {
+    if(!device)return saveIntent(dir,name,bytes);
+    check(std::string_view(name)=="pending",EINVAL,"only rollback intent may overlap a device barrier");
+    struct Job {
+        const Handle& dir;
+        View bytes;
+        Draft draft;
+        std::exception_ptr error;
+    } job{dir,bytes,{},{}};
+    auto group=dispatch_group_create();
+    if(!group){device->sync();return saveIntent(dir,name,bytes);}
+    dispatch_group_async_f(group,dispatch_get_global_queue(QOS_CLASS_USER_INITIATED,0),&job,
+        [](void* context) noexcept {
+            auto& task=*static_cast<Job*>(context);
+            try{task.draft=saveIntent(task.dir,"pending",task.bytes);}
+            catch(...){task.error=std::current_exception();}
+        });
+    std::exception_ptr failed;
+    try{device->sync();}catch(...){failed=std::current_exception();}
+    dispatch_group_wait(group,DISPATCH_TIME_FOREVER);
+    dispatch_release(group);
+    if(failed)std::rethrow_exception(failed);
+    if(job.error)std::rethrow_exception(job.error);
+    return std::move(job.draft);
+}
+
+// A rotation directory is never active until the final atomic swap. Stage
+// up to four independent, already authenticated files at a time. Each file
+// still has its own full sync. The directory needs one full sync after the
+// whole group has joined. The live journal never uses this path.
+class RotationFiles {
+    struct File {
+        std::string name;
+        Bytes bytes;
+        std::exception_ptr error;
+    };
+    Handle& dir;
+    std::array<File,4> files{};
+    size_t count=0;
+    void flush() {
+        if(!count)return;
+        dispatch_apply_f(count,dispatch_get_global_queue(QOS_CLASS_DEFAULT,0),this,
+            [](void* context,size_t i) noexcept {
+                auto& batch=*static_cast<RotationFiles*>(context);
+                auto& f=batch.files[i];
+                try {
+                    writeDraft(batch.dir,f.name.c_str(),f.bytes);
+                } catch(...) {f.error=std::current_exception();}
+            });
+        for(size_t i=0;i<count;++i){
+            if(files[i].error)std::rethrow_exception(files[i].error);
+            files[i]={};
+        }
+        count=0;
+    }
+public:
+    explicit RotationFiles(Handle& folder):dir(folder){}
+    void append(std::string name,Bytes data) {
+        files[count++]={std::move(name),std::move(data),{}};
+        if(count==files.size())flush();
+    }
+    void finish() {
+        flush();
+        dir.persist();
+    }
+};
+
 Bytes loadFile(int dir,const char* name,U64 limit) {
     auto h=ordinary(dir,name,O_RDONLY);
     auto length=h.info(false).st_size;
@@ -246,10 +328,26 @@ struct Expectations {
         for(auto it=first;it!=last;++it)count-=it->second.hashes.size();
         ranges.erase(first,last);
     }
+    void place(Receipt r) {
+        count=add(count,r.hashes.size());
+        auto pos=r.base;
+        ranges.emplace_hint(ranges.lower_bound(pos),pos,std::move(r));
+    }
     void insert(Receipt r) {
         erase(r.base,r.end());
-        count=add(count,r.hashes.size());
-        ranges.emplace_hint(ranges.lower_bound(r.base),r.base,std::move(r));
+        place(std::move(r));
+    }
+    void replace(Receipts& received){
+        // Erase an old span only once when a sequence of smaller writes
+        // covers it. Splitting the old tail for every incoming range makes
+        // replay quadratic. Keep individual authenticated receipt boundaries.
+        size_t i=0;
+        while(i<received.size()){
+            size_t past=i+1;
+            while(past<received.size() && received[past-1].end()==received[past].base)++past;
+            erase(received[i].base,received[past-1].end());
+            for(;i<past;++i)place(std::move(received[i]));
+        }
     }
     const Digest* lookup(U64 pos)const{
         auto next=ranges.upper_bound(pos);
@@ -260,11 +358,11 @@ struct Expectations {
     }
     U64 size()const{return count;}
 };
-void account(Expectations& expected,const Batch& b){
-    for(auto& r:b.issued)expected.insert(r);
+void account(Expectations& expected,Batch& b){
+    expected.replace(b.issued);
     for(auto& [pos,p]:b.pages)expected.insert({pos,{digest(p.after)}});
     for(auto f:b.freed)expected.erase(f.base,f.base+f.length);
-    check(expected.size()<=4*1024*1024 && expected.ranges.size()<=1048576,
+    check(expected.size()<=verifiedPages && expected.ranges.size()<=1048576,
           EFBIG,"recovery verification exceeds bound");
 }
 // The mounted writer needs a guard against adopting bad neighbouring
@@ -308,21 +406,26 @@ struct Origins {
     }
 };
 
-void validate(Media& media,const Expectations& expected) {
+U64 proofEnd(const Receipt& r){return r.end();}
+U64 proofEnd(const Origins::Source& r){return r.end;}
+template<class Table,class Load>
+void validate(Media& media,const Table& expected,Load load) {
     constexpr U64 chunk=1024*1024;
     Bytes scratch(chunk);
     std::array<Digest,chunk/pageBytes> actual;
     for(auto it=expected.ranges.begin();it!=expected.ranges.end();){
-        auto start=it->first,end=it->second.end();
+        auto start=it->first,end=proofEnd(it->second);
         auto next=std::next(it);
         while(next!=expected.ranges.end() && next->first==end){
-            end=next->second.end();
+            end=proofEnd(next->second);
             ++next;
         }
         U64 loaded=start;
         for(;it!=next;++it){
             auto pos=it->first;
-            for(auto& hash:it->second.hashes){
+            auto hashes=load(it->first,it->second);
+            check(hashes.size()==(proofEnd(it->second)-pos)/pageBytes,EIO,"incomplete page evidence");
+            for(auto& hash:hashes){
                 if(pos==loaded){
                     U64 n=std::min(chunk,end-pos);
                     media.readFile(pos,Out(scratch).first(n),end);
@@ -353,8 +456,10 @@ void checkTorn(Media& raw,const Pages& pending){
 struct Ledger::Impl {
     Media& disk;
     Handle root,home,lease,dir;
+    Draft pendingDraft;
     Digest key{},volume{},tip{},next{},lastParent{};
-    U64 sequence=0,recorded=0,receipts=0;
+    U64 sequence=0,recorded=0,receipts=0,rotateAt=rotationMinimum;
+    U64 proofBytes=0;
     bool prepared=false,loaded=false,adopt=false;
     Origins live;
     std::string path;
@@ -429,7 +534,7 @@ struct Ledger::Impl {
         publish(home.fd,"session","finished");
         home.persist();
         dir=Handle{};
-        sequence=0;recorded=0;receipts=0;tip={};adopt=false;live={};
+        sequence=0;recorded=0;receipts=0;proofBytes=0;rotateAt=rotationMinimum;tip={};adopt=false;live={};
         tidy();
     }
     Batch parse(const char* name,U64 seq,const Digest& prev,int source=-1)const {
@@ -464,7 +569,8 @@ struct Ledger::Impl {
             address(base,mul(n,pageBytes));
             auto& record=batch.issued.emplace_back(Receipt{base,{}});
             record.hashes.resize(n);
-            for(auto& h:record.hashes)copyIn(h,0,input.take(32));
+            auto bytes=input.take(mul(n,sizeof(Digest)));
+            std::memcpy(record.hashes.data(),bytes.data(),bytes.size());
         }
         for(U64 i=0;i<freeCount;++i){
             auto base=input.next(),n=input.next();
@@ -473,8 +579,12 @@ struct Ledger::Impl {
         check(input.raw.empty(),EIO,"journal trailing bytes");
         return batch;
     }
+    bool streaming()const {
+        return disk.capacity()>=(16ull<<30) && proofBytes>=(32ull<<20) && proofBytes>=recorded/3;
+    }
     bool maintenanceDue()const {
-        return sequence>=1024 || recorded>=64*1024*1024 || receipts>=200000;
+        if(streaming())return journal_limits::due(sequence,recorded,receipts);
+        return sequence>=1024 || recorded>=rotateAt || receipts>=200000;
     }
     void checkBefore(const Pages& pages)const {
         // Metadata pages are checked directly. Only a partial write to a
@@ -496,14 +606,56 @@ struct Ledger::Impl {
             check(prior && digest(p.before)==*prior,EIO,"prior data changed before edit");
         }
     }
-    Expectations expectations(U64 count,Digest& last,Origins* index=nullptr)const {
-        Expectations result;
+    // A 64 GiB transfer carries 512 MiB of page digests. Keep only the
+    // live interval index and decode one source frame at a time. Small
+    // histories retain the direct in-memory path. Both paths authenticate
+    // the complete chain, including retired extents, before verification.
+    struct Proof:Origins {
+        const Impl* owner=nullptr;
+        U64 count=0,issuedBytes=0,cachedSequence=hole;
+        bool resident=false;
+        Expectations cache;
+        U64 size()const{return count;}
+        std::span<const Digest> hashes(U64 base,const Source& source) {
+            check(source.end>base && (source.end-base)%pageBytes==0,EIO,"invalid proof span");
+            if(source.sequence==hole){
+                check(source.end-base==pageBytes,EIO,"invalid single page proof");
+                return {&source.expected,1};
+            }
+            if(!resident && source.sequence!=cachedSequence){
+                auto batch=owner->parse(stamp(source.sequence).c_str(),source.sequence,source.parent);
+                check(batch.mac==source.expected,EIO,"replaced recovery source");
+                cache={};
+                account(cache,batch);
+                cachedSequence=source.sequence;
+            }
+            auto p=cache.ranges.upper_bound(base);
+            check(p!=cache.ranges.begin(),EIO,"missing live receipt");
+            const auto& r=std::prev(p)->second;
+            check(base>=r.base && source.end<=r.end(),EIO,"short live receipt");
+            return std::span<const Digest>(r.hashes).subspan((base-r.base)/pageBytes,
+                                                             (source.end-base)/pageBytes);
+        }
+        void verify(Media& media){
+            validate(media,*this,[this](U64 base,const Source& src){return hashes(base,src);});
+        }
+    };
+    Proof expectations(U64 count,Digest& last)const {
+        Proof result;
+        result.owner=this;
+        result.resident=recorded<=rotationMaximum;
         last={};
         for(U64 i=0;i<count;++i){
             auto batch=parse(stamp(i).c_str(),i,last);
-            if(index)index->apply(i,last,batch.mac,batch.pages,batch.issued,batch.freed);
-            account(result,batch);last=batch.mac;
+            result.apply(i,last,batch.mac,batch.pages,batch.issued,batch.freed);
+            for(const auto& r:batch.issued)
+                result.issuedBytes=add(result.issuedBytes,mul(r.hashes.size(),sizeof(Digest)));
+            if(result.resident)account(result.cache,batch);
+            last=batch.mac;
         }
+        for(const auto& [base,src]:result.ranges)
+            result.count=add(result.count,(src.end-base)/pageBytes);
+        check(!result.resident || result.cache.size()==result.count,EIO,"journal index mismatch");
         return result;
     }
 };
@@ -536,12 +688,13 @@ Recovery Ledger::examine(Impl& s,bool apply){
         s.recorded=add(s.recorded,U64(frame.info(false).st_size));
     }
     if(pending || s.sequence) {
-        auto expected=s.expectations(s.sequence,s.tip,apply?&s.live:nullptr);
+        auto expected=s.expectations(s.sequence,s.tip);
         Batch change;
         if(pending)change=s.parse("pending",s.sequence,s.tip);
         checkTorn(s.disk,change.pages);
         BaseView before(s.disk,change.pages);
-        validate(before,expected);
+        expected.verify(before);
+        s.proofBytes=expected.issuedBytes;
         result.verified=expected.size();
         s.receipts=expected.ranges.size();
         Inspector checkView(before);
@@ -564,6 +717,7 @@ Recovery Ledger::examine(Impl& s,bool apply){
             removeFile(s.dir.fd,"pending");s.dir.persist();
             result.rolledBack=true;
         }
+        s.live.ranges=std::move(expected.ranges);
         if(!s.adopt && s.sequence){s.retire();s.openSession();}
     }
     s.loaded=true;
@@ -576,9 +730,8 @@ void Ledger::prepare(const Pages& changes,const Receipts& fresh,const Releases& 
 void Ledger::protect(Media& device,const Pages& changes,const Receipts& fresh,const Releases& freed) {
     // Rotation reads the committed generation. Use the serial path so no
     // speculative device operation can overlap it.
-    U64 pages=0;
-    for(const auto& r:fresh)pages=add(pages,r.hashes.size());
-    if(pages<1024*1024/pageBytes || &device!=&state->disk || state->maintenanceDue())
+    // Small project saves can use the same overlap as streaming transfers.
+    if(&device!=&state->disk || state->maintenanceDue())
         return Witness::protect(device,changes,fresh,freed);
     frame(changes,fresh,freed,&device);
 }
@@ -591,9 +744,11 @@ void Ledger::frame(const Pages& changes,const Receipts& fresh,const Releases& fr
     s.checkBefore(changes);
     if(s.maintenanceDue())rotate(true);
     auto wire=encodeFrame(s.volume,s.key,s.sequence,s.tip,changes,fresh,freed,s.next);
-    saveFrame(s.dir,"pending",wire,device);
+    s.pendingDraft=saveFrame(s.dir,"pending",wire,device);
     if(device)s.bound();
+    s.pendingDraft.verify(s.dir,"pending");
     s.recorded=add(s.recorded,wire.size());
+    for(const auto& r:fresh)s.proofBytes=add(s.proofBytes,mul(r.hashes.size(),sizeof(Digest)));
     s.receipts=add(s.receipts,changes.size()+fresh.size()+freed.size());
     s.prepared=true;
     // No subsequent edit is allowed until confirmation succeeds. On a
@@ -604,8 +759,10 @@ void Ledger::confirm(){
     auto& s=*state;
     check(s.prepared,EIO,"missing prepared batch");
     s.bound();
+    s.pendingDraft.verify(s.dir,"pending");
     publish(s.dir.fd,"pending",stamp(s.sequence).c_str());
     s.dir.persist();
+    s.pendingDraft=Draft{};
     s.lastParent=s.tip;s.tip=s.next;++s.sequence;s.prepared=false;
 }
 void Ledger::verifyCommitted(){
@@ -615,7 +772,7 @@ void Ledger::verifyCommitted(){
     Digest last;
     auto expected=s.expectations(s.sequence,last);
     check(last==s.tip,EIO,"journal content changed");
-    validate(s.disk,expected);
+    expected.verify(s.disk);
 }
 void Ledger::checkpoint(){rotate(false);}
 void Ledger::rotate(bool automatic){
@@ -631,10 +788,11 @@ void Ledger::rotate(bool automatic){
     check(previous==s.tip,EIO,"journal content changed");
     // Leave space for several complete batches. For a growing workload
     // that cannot shrink enough, use the original verified checkpoint.
-    bool retain=automatic && expected.size()<=40*1024*1024/sizeof(Digest) &&
-                expected.ranges.size()<=100000;
+    const bool retain=automatic && (s.streaming() ?
+        journal_limits::retain(expected.size(),expected.ranges.size()) :
+        expected.size()<=proofBudget/sizeof(Digest) && expected.ranges.size()<=100000);
     if(!retain){
-        validate(s.disk,expected);
+        expected.verify(s.disk);
         expected={};
     }
     Inspector inspected(s.disk);
@@ -657,8 +815,8 @@ void Ledger::rotate(bool automatic){
         // frame. Never substitute disk bytes for an authenticated hash.
         for(auto& [base,p]:anchors){
             auto it=expected.ranges.find(base);
-            check(it!=expected.ranges.end() && it->second.hashes.size()==1 &&
-                  it->second.hashes.front()==digest(p.after),EIO,"anchor changed before compaction");
+            check(it!=expected.ranges.end() && it->second.end==base+pageBytes &&
+                  expected.hashes(base,it->second).front()==digest(p.after),EIO,"anchor changed before compaction");
         }
     }
     check(!exists(s.home.fd,"rotation"),EIO,"unfinished journal rotation");
@@ -666,28 +824,38 @@ void Ledger::rotate(bool automatic){
     Digest tip{},parent{};
     Origins packed;
     U64 sequence=0,recorded=0,receipts=0;
+    RotationFiles drafts(next);
     auto it=expected.ranges.begin();
     do {
-        // Do not merge or split surviving ranges here. The original
-        // decoder already bounded each one. Check the decoded records
-        // in order against the old chain before activating the directory.
-        auto firstRange=it;
+        // Build the authenticated chain in order. No task handles the key,
+        // the device, or an entry in the active journal.
         Receipts kept;
         U64 count=0;
         while(it!=expected.ranges.end() && kept.size()<frameRanges){
-            auto& range=it->second;
-            check(!range.hashes.empty() && range.hashes.size()<=framePages &&
-                  range.base==it->first,EIO,"invalid retained range");
-            if(count+range.hashes.size()>framePages)break;
-            count+=range.hashes.size();kept.push_back(range);++it;
+            auto span=expected.hashes(it->first,it->second);
+            check(!span.empty() && span.size()<=framePages,EIO,"invalid retained range");
+            if(count+span.size()>framePages)break;
+            count+=span.size();
+            kept.push_back({it->first,{span.begin(),span.end()}});
+            ++it;
         }
-        auto name=stamp(sequence);
         parent=tip;
         auto wire=encodeFrame(s.volume,s.key,sequence,parent,anchors,kept,{},tip);
-        saveFrame(next,name.c_str(),wire);
-        auto checkFrame=s.parse(name.c_str(),sequence,parent,next.fd);
-        check(checkFrame.mac==tip && checkFrame.pages.size()==anchors.size() &&
-              checkFrame.freed.empty() && checkFrame.issued.size()==kept.size(),
+        recorded=add(recorded,wire.size());
+        receipts=add(receipts,kept.size()+anchors.size());
+        drafts.append(stamp(sequence),std::move(wire));
+        ++sequence;
+    }while(it!=expected.ranges.end());
+    drafts.finish();
+
+    // Read back the durable candidate in chain order before publishing.
+    // The last MAC must agree with the in-memory encoding, and each digest
+    // and dirty marker must match the authenticated source generation.
+    Digest restored{};
+    auto original=expected.ranges.begin();
+    for(U64 i=0;i<sequence;++i){
+        auto checkFrame=s.parse(stamp(i).c_str(),i,restored,next.fd);
+        check(checkFrame.pages.size()==anchors.size() && checkFrame.freed.empty(),
               EIO,"checkpoint readback failed");
         for(auto& [pos,p]:checkFrame.pages){
             auto a=anchors.find(pos);
@@ -695,25 +863,32 @@ void Ledger::rotate(bool automatic){
                   EIO,"checkpoint anchor mismatch");
         }
         for(auto& r:checkFrame.issued){
-            check(firstRange!=it && r.base==firstRange->first &&
-                  r.hashes==firstRange->second.hashes,EIO,"lost recovery digest");
-            ++firstRange;
+            check(original!=expected.ranges.end() && r.base==original->first,EIO,"lost recovery range");
+            auto hashes=expected.hashes(original->first,original->second);
+            check(std::equal(hashes.begin(),hashes.end(),r.hashes.begin(),r.hashes.end()),
+                  EIO,"lost recovery digest");
+            ++original;
         }
-        check(firstRange==it,EIO,"incomplete checkpoint");
-        packed.apply(sequence,parent,tip,checkFrame.pages,checkFrame.issued,checkFrame.freed);
-        recorded=add(recorded,wire.size());
-        receipts=add(receipts,kept.size()+anchors.size());
-        ++sequence;
-    }while(it!=expected.ranges.end());
+        packed.apply(i,restored,checkFrame.mac,checkFrame.pages,checkFrame.issued,checkFrame.freed);
+        restored=checkFrame.mac;
+    }
+    check(restored==tip && original==expected.ranges.end(),EIO,"incomplete checkpoint");
     s.home.persist();
     s.bound();
-    check(members(next.fd).size()==sequence,EIO,"unexpected checkpoint files");
+    auto staged=next.info(true);
+    auto current=openDirectory(s.home.fd,"rotation",false).info(true);
+    check(staged.st_dev==current.st_dev && staged.st_ino==current.st_ino &&
+          members(next.fd).size()==sequence,EIO,"unexpected checkpoint directory");
     if(renameatx_np(s.home.fd,"rotation",s.home.fd,"session",RENAME_SWAP)<0)
         fail(errno,"cannot activate journal checkpoint");
     s.home.persist();
     s.dir=std::move(next);
     s.lastParent=parent;s.tip=tip;s.sequence=sequence;
     s.recorded=recorded;s.receipts=receipts;s.live=std::move(packed);
+    s.proofBytes=mul(expected.size(),sizeof(Digest));
+    // Four GiB of data produces 32 MiB of page digests. Leave another
+    // 16 MiB for the accompanying metadata and transaction headers.
+    s.rotateAt=std::clamp(add(recorded,rotationSpace),rotationMinimum,rotationMaximum);
     s.bound();
     s.tidy("rotation");
 }
@@ -725,7 +900,7 @@ void Ledger::complete(){
                       s.sequence>1?s.lastParent:Digest{});
     Expectations final;
     account(final,last);
-    validate(s.disk,final);
+    validate(s.disk,final,[](U64,const Receipt& r){return std::span<const Digest>(r.hashes);});
     Inspector verified(s.disk);
     check(last.mac==s.tip && verified.recognizedState() && !verified.dirty(),EIO,"incomplete clean close");
     s.retire();
