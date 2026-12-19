@@ -1,0 +1,199 @@
+// SPDX-License-Identifier: MIT
+import AppKit
+import ServiceManagement
+
+@MainActor private final class TestLogin: LoginRegistration {
+    var status: SMAppService.Status = .enabled
+    func register() throws { status = .enabled }
+    func unregister() throws { status = .notRegistered }
+}
+
+/// Exercise the delegate with isolated preferences and a synthetic listing.
+/// No system login item, genuine device, mount or eject is involved.
+@main struct TrayCases {
+    @MainActor static func main() async throws {
+        if CommandLine.arguments.count == 4 {
+            try volumeFixture()
+            return
+        }
+        _ = NSApplication.shared
+        NSApp.setActivationPolicy(.prohibited)
+        let unverified = CommandLine.arguments.dropFirst().first == "--pending-setup"
+        let active = CommandLine.arguments.count == 2 && !unverified
+        if active {
+            // A private copy of this test binary must be the only worker a
+            // synthetic NTFS listing could start. Do not try an installed app.
+            let base = Bundle.main.bundleURL.resolvingSymlinksInPath()
+            precondition(base.path == URL(fileURLWithPath: CommandLine.arguments[1]).resolvingSymlinksInPath().path)
+            let fixture = base.appendingPathComponent("Contents/Helpers/DiskBridgeVolume")
+            let source = URL(fileURLWithPath: CommandLine.arguments[0])
+            precondition(trySameFile(fixture, source))
+        }
+        let suite = "DiskBridge.test.tray." + UUID().uuidString
+        let prefs = UserDefaults(suiteName: suite)!
+        defer { prefs.removePersistentDomain(forName: suite) }
+        let scope = AccessScope.whole
+        if !unverified {
+            prefs.set(true, forKey: scope.approvedKey)
+            prefs.set(true, forKey: scope.key)
+        }
+        prefs.set(false, forKey: MenuPresence.key)
+        let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+        defer { NSStatusBar.system.removeStatusItem(item) }
+        let service = TestLogin()
+        let start = Startup(service: service, preferences: prefs)
+        let tray = Tray(item: item, preferences: prefs, startup: start, readVolumes: {
+            [TrayVolume(child: .init(whole: "disk9900", device: "disk9900s1", apfs: !active),
+                        connection: 123, media: 124, name: "Sample", mount: "/Volumes/Sample",
+                        format: active ? "NTFS" : "APFS", readOnly: active, blocked: false, session: nil,
+                        mountedBy: active ? "ntfs" : "apfs")]
+        }, loginLaunch: { true })
+        tray.applicationDidFinishLaunching(.init(name: NSApplication.didFinishLaunchingNotification))
+        if unverified {
+            try await Task.sleep(for: .milliseconds(2100))
+            guard !NSApp.windows.contains(where: { $0.isVisible && $0.title.hasPrefix("Disk Bridge") }) else {
+                print("FAIL a hidden login prompted for unfinished setup without a user action")
+                exit(1)
+            }
+            _ = tray.applicationShouldHandleReopen(NSApp, hasVisibleWindows: false)
+            let window = NSApp.windows.first { $0.title == "Disk Bridge 设置" && $0.isVisible }!
+            let toggle = window.contentView!.subviews.compactMap { $0 as? NSSwitch }.first {
+                $0.identifier?.rawValue == "automatic"
+            }!
+            precondition(toggle.isEnabled && toggle.state == .off && !item.isVisible)
+            toggle.state = .on
+            precondition(toggle.sendAction(toggle.action, to: toggle.target))
+            precondition(toggle.state == .off && !prefs.bool(forKey: scope.approvedKey))
+            precondition(NSApp.windows.contains { $0.title == "Disk Bridge" && $0.isVisible })
+            print("PASS no automatic permission dialog at login, reopened settings still offer opt-in")
+            return
+        }
+        guard !item.isVisible && item.behavior.contains(.removalAllowed) &&
+              !item.behavior.contains(.terminationOnRemoval) else {
+            print("FAIL hidden login restored a visible or non-removable status item")
+            exit(1)
+        }
+        func panel() -> NSWindow? {
+            NSApp.windows.first(where: { $0.title == "Disk Bridge 设置" })
+        }
+        precondition(panel() == nil, "a background login must not open settings")
+        _ = tray.applicationShouldHandleReopen(NSApp, hasVisibleWindows: false)
+        let window = panel()!
+        let entries = window.contentView!.subviews
+        func flip(_ id: String) {
+            let toggle = entries.compactMap { $0 as? NSSwitch }.first { $0.identifier?.rawValue == id }!
+            precondition(toggle.isEnabled)
+            toggle.state = toggle.state == .on ? .off : .on
+            precondition(toggle.sendAction(toggle.action, to: toggle.target))
+        }
+        let menu = entries.compactMap { $0 as? NSButton }.first { $0.title == "硬盘菜单" }!.menu!
+        func writable() -> Bool {
+            menu.items.contains { entry in
+                guard case let .open(volume)? = entry.representedObject as? MenuAction else { return false }
+                return volume.mountedBy == "nfs" && !volume.readOnly && volume.mount == "/Volumes/Fixture"
+            }
+        }
+        if active { try await eventually("the simulated volume never became writable", writable) }
+        try await eventually("no eject command after discovery") {
+            menu.items.contains { row in
+                if case let .eject(group)? = row.representedObject as? MenuAction { return group.first?.name == "Sample" }
+                return false
+            }
+        }
+        let choices = menu.items.compactMap { $0.representedObject as? MenuAction }
+        precondition(choices.contains(.quit) && choices.contains(.refresh))
+        precondition(choices.contains { if case .eject(let group) = $0 { return group.first?.name == "Sample" }; return false })
+        flip("login")
+        precondition(!start.enabled && !item.isVisible && prefs.bool(forKey: scope.key))
+        flip("icon")
+        precondition(item.isVisible && !start.enabled)
+        precondition(item.button?.target === tray && item.button?.action != nil && item.button?.image != nil)
+        item.isVisible = false
+        precondition(!prefs.bool(forKey: MenuPresence.key) && prefs.bool(forKey: scope.key))
+        precondition(entries.compactMap { $0 as? NSSwitch }.first { $0.identifier?.rawValue == "icon" }?.state == .off)
+        if active {
+            window.close()
+            precondition(!tray.applicationShouldTerminateAfterLastWindowClosed(NSApp))
+            // Wait through a second catalog refresh after the window is gone.
+            try await Task.sleep(for: .milliseconds(2200))
+            precondition(writable() && !item.isVisible && !start.enabled)
+            precondition(!NSApp.windows.contains { $0.title == "Disk Bridge 设置" && $0.isVisible })
+            try Data().write(to: Bundle.main.bundleURL.appendingPathComponent("simulate-failure"))
+            try await eventually("missing warning for a failed hidden writer") {
+                NSApp.windows.contains { window in
+                    window.title == "Disk Bridge 设置" && window.isVisible &&
+                    window.contentView!.subviews.compactMap { $0 as? NSTextField }.contains {
+                        $0.stringValue.contains("写入未通过核验") && $0.stringValue.contains("Sample")
+                    }
+                }
+            }
+            precondition(!writable() && !item.isVisible && prefs.bool(forKey: scope.key))
+            let warningPanel = NSApp.windows.first { $0.title == "Disk Bridge 设置" && $0.isVisible }!
+            let controls = warningPanel.contentView!.subviews
+            let auto = controls.compactMap { $0 as? NSSwitch }.first { $0.identifier?.rawValue == "automatic" }!
+            auto.state = .off
+            precondition(auto.sendAction(auto.action, to: auto.target))
+            guard controls.compactMap({ $0 as? NSTextField }).contains(where: {
+                $0.stringValue.contains("写入未通过核验") && $0.toolTip?.contains("Sample") == true
+            }) else {
+                print("FAIL ordinary status replaced the warning before the user dismissed it")
+                exit(1)
+            }
+            warningPanel.close()
+            _ = tray.applicationShouldHandleReopen(NSApp, hasVisibleWindows: false)
+            let restored = NSApp.windows.first { $0.title == "Disk Bridge 设置" && $0.isVisible }!
+            precondition(restored.contentView!.subviews.compactMap { $0 as? NSTextField }.contains {
+                $0.stringValue == "已暂停自动写入"
+            })
+            restored.close()
+            precondition(tray.applicationShouldTerminate(NSApp) == .terminateNow)
+            print("PASS simulated writer survived login-off, icon removal and panel close, then surfaced a late failure")
+            return
+        }
+        flip("automatic")
+        precondition(!prefs.bool(forKey: scope.key) && prefs.bool(forKey: scope.approvedKey))
+        flip("automatic")
+        precondition(!item.isVisible && prefs.bool(forKey: scope.key))
+        window.close()
+        _ = tray.applicationShouldHandleReopen(NSApp, hasVisibleWindows: false)
+        let next = NSApp.windows.first { $0 !== window && $0.title == "Disk Bridge 设置" }
+        precondition(next != nil && !item.isVisible && !start.enabled)
+        next?.close()
+        precondition(tray.applicationShouldTerminate(NSApp) == .terminateNow)
+        print("PASS hidden login, reopen, status removal, independent switches and the same safe-eject menu")
+    }
+
+    @MainActor private static func eventually(_ message: String, _ predicate: () -> Bool) async throws {
+        for _ in 0..<100 {
+            if predicate() { return }
+            try await Task.sleep(for: .milliseconds(30))
+        }
+        print("FAIL " + message)
+        exit(1)
+    }
+
+    private static func trySameFile(_ a: URL, _ b: URL) -> Bool {
+        var first = stat(), second = stat()
+        return lstat(a.path, &first) == 0 && lstat(b.path, &second) == 0 &&
+            first.st_dev == second.st_dev && first.st_ino == second.st_ino
+    }
+
+    private static func volumeFixture() throws {
+        let args = CommandLine.arguments
+        guard Array(args.dropFirst()) == ["disk9900s1", "124", "123"] else { exit(1) }
+        let marker = URL(fileURLWithPath: args[0]).deletingLastPathComponent()
+            .deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("simulate-failure")
+        // Omitting the endpoint prevents even a filesystem access probe.
+        let output = FileHandle.standardOutput
+        try output.write(contentsOf: Data("checking\t\nacquiring\t\nready\t/Volumes/Fixture\n".utf8))
+        var input = pollfd(fd: STDIN_FILENO, events: Int16(POLLIN), revents: 0)
+        for _ in 0..<600 {
+            if poll(&input, 1, 20) != 0 { exit(2) }  // unexpected pause/eject or closed pipe
+            if FileManager.default.fileExists(atPath: marker.path) {
+                try output.write(contentsOf: Data("verifying\t\nfailed\t5 final verification\n".utf8))
+                exit(3)
+            }
+        }
+        exit(4)
+    }
+}

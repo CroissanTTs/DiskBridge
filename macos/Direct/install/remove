@@ -14,8 +14,10 @@ if /usr/bin/pgrep -x '(Disk Bridge|DiskBridgeDirect)' >/dev/null ||
 fi
 # CHECK_CONTENTS
 uid=$(/usr/bin/stat -f %u /dev/console)
-if [ "$uid" -ge 501 ]; then
-    /bin/launchctl bootout "gui/$uid/app.diskbridge.direct.menu" >/dev/null 2>&1 || true
+if [ "$uid" -ge 501 ] && /bin/launchctl print "gui/$uid" >/dev/null 2>&1; then
+    # Only the verified application can unregister its own native login item.
+    /bin/launchctl asuser "$uid" /usr/bin/sudo -n -H -u "#$uid" -- \
+        "$menu/Contents/MacOS/Disk Bridge" --diskbridge-unregister-login
 fi
 /bin/launchctl bootout system/app.diskbridge.direct.access >/dev/null 2>&1 || true
 if /bin/launchctl print system/app.diskbridge.direct.access >/dev/null 2>&1; then

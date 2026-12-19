@@ -9,11 +9,13 @@ access='/Library/PrivilegedHelperTools/DiskBridge Access.app'
 /usr/bin/codesign --verify --strict --deep "$menu"
 /usr/bin/codesign --verify --strict "$access"
 # RETIRE_PREDECESSOR
+# RETIRE_AGENT
 /bin/launchctl bootstrap system /Library/LaunchDaemons/app.diskbridge.direct.access.plist
 uid=$(/usr/bin/stat -f %u /dev/console)
 if [ "$uid" -ge 501 ] && /bin/launchctl print "gui/$uid" >/dev/null 2>&1; then
-    # If interactive bootstrap is deferred, launchd will load it at next login.
-    /bin/launchctl bootstrap "gui/$uid" /Library/LaunchAgents/app.diskbridge.direct.menu.plist ||
-        echo "Open Disk Bridge from Applications or sign back in." >&2
+    # Deliver the first launch to the console user without running the
+    # application as root. Subsequent login is managed by SMAppService.
+    /bin/launchctl asuser "$uid" /usr/bin/sudo -n -H -u "#$uid" -- /usr/bin/open -g "$menu" ||
+        echo "Open Disk Bridge from Applications to finish setup." >&2
 fi
 exit 0

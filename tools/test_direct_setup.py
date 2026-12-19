@@ -34,7 +34,15 @@ def main():
                    MAC / "Menu/MenuModel.swift", MAC / "Menu/StatusIcon.swift",
                    DIRECT / "Connection.swift", DIRECT / "QuickState.swift", DIRECT / "QuickPanel.swift"]
         setup = DIRECT / "AccessSetup.swift"
+        startup = DIRECT / "Startup.swift"
+        presence = DIRECT / "MenuPresence.swift"
+        settings = DIRECT / "SettingsPanel.swift"
         for test, files, args in (
+            ("login_entry", [startup], []),
+            ("presence", [presence], []),
+            ("settings", [startup, settings], [icon, temp, f"{VERSION} ({BUILD})"]),
+            ("tray", [*sources, setup, DIRECT / "AccessPanel.swift", startup, presence, settings,
+                      DIRECT / "Tray.swift"], []),
             ("setup", [setup], []),
             ("access_panel", [setup, DIRECT / "AccessPanel.swift"], [icon, temp]),
             ("connection", sources, []),
@@ -44,6 +52,14 @@ def main():
             exe = temp / test
             run(*common, *files, DIRECT / f"tests/{test}_case.swift", "-o", exe)
             run(exe, *args)
+            if test == "tray":
+                run(exe, "--pending-setup")
+                # The isolated second run uses this same test binary as the
+                # synthetic volume process. It cannot claim or open a device.
+                helper = temp / "Contents/Helpers/DiskBridgeVolume"
+                helper.parent.mkdir(parents=True)
+                os.link(exe, helper)
+                run(exe, temp)
         objc = ["xcrun", "clang++", "-std=c++20", "-fblocks", "-fobjc-arc",
                 "-Wall", "-Wextra", "-Werror"]
         run(*objc, "-fsyntax-only", LAB / "Acceptance.mm")

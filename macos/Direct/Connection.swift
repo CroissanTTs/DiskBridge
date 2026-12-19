@@ -142,6 +142,17 @@ struct ProgressView: Sendable {
     var canEject: Bool { canOpen || state == .stopped }
     var mayUnplug: Bool { state == .ejected }
     var terminal: Bool { [.paused, .ejected, .failed, .released, .disconnected, .interrupted].contains(state) }
+    // With no menu bar button, errors on an active writer need a visible
+    // route. Normal read-only refusals and open documents stay quiet.
+    func backgroundWarning(workerFailed: Bool = false) -> String? {
+        guard !path.isEmpty else { return nil }
+        if state == .stopped || state == .interrupted { return hint }
+        if state == .failed || workerFailed {
+            return "写入未通过核验，请保留原件和恢复日志"
+        }
+        return nil
+    }
+
     var needsPrivacy: Bool {
         state == .failed && (detail.hasPrefix("1 access:") || detail.hasPrefix("13 access:"))
     }

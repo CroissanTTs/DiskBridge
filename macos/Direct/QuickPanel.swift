@@ -302,9 +302,11 @@ private final class PanelButton: NSButton {
         line(in: view, 16, y, width - 32)
         button(in: view, .init(x: 10, y: y + 7, width: 95, height: 29),
                "打开菜单", symbol: "ellipsis.circle", title: "打开菜单", key: "o", event: .menu)
-        let stamp = text(version, in: view, .init(x: 112, y: y + 13, width: width - 164, height: 18),
+        let stamp = text(version, in: view, .init(x: 112, y: y + 13, width: width - 197, height: 18),
                          size: 11.5, color: .secondaryLabelColor)
         stamp.alignment = .right
+        button(in: view, .init(x: width - 79, y: y + 7, width: 30, height: 29),
+               "设置…", symbol: "gearshape", key: ",", active: state.can(.tools), event: .command(.tools))
         button(in: view, .init(x: width - 45, y: y + 7, width: 30, height: 29),
                "退出 Disk Bridge", symbol: "power", key: "q", active: state.can(.quit), event: .command(.quit))
         let size = NSSize(width: width, height: y + 43)

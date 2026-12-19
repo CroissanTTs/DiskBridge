@@ -1,6 +1,10 @@
 # SPDX-License-Identifier: MIT
 """Build-time policy checks. These tests never run an installer."""
+import hashlib
+import os
+import shlex
 import subprocess
+import tempfile
 import unittest
 from pathlib import Path
 import direct
@@ -16,6 +20,78 @@ class Naming(unittest.TestCase):
             text = (direct.HERE / name).read_text()
             self.assertNotIn("盘桥", text)
             self.assertNotIn("DiskBridge Direct", text)
+
+    def test_login_managed_by_macos_without_a_second_launch_agent(self):
+        source = (direct.HERE / "Startup.swift").read_text()
+        post = (direct.HERE / "install/postinstall").read_text()
+        remove = (direct.HERE / "install/remove").read_text()
+        self.assertNotIn("/Library/LaunchAgents/", post)
+        self.assertNotIn("app.diskbridge.direct.menu", remove)
+        self.assertIn("SMAppService.mainApp", source)
+        self.assertIn("--diskbridge-unregister-login", remove)
+        self.assertIn("--diskbridge-unregister-login", source)
+        for script in (post, remove):
+            self.assertIn('launchctl asuser "$uid"', script)
+            self.assertIn('sudo -n -H -u "#$uid"', script)
+        self.assertIn("bootstrap system /Library/LaunchDaemons/app.diskbridge.direct.access.plist", post)
+        for name in ("welcome.html", "conclusion.html"):
+            info = (direct.HERE / "installer" / name).read_text()
+            self.assertIn("登录时", info)
+            self.assertIn("Spotlight", info)
+
+    def test_retire_only_a_pinned_old_agent(self):
+        for old in (direct.MENU, direct.LEGACY_MENU):
+            agent = direct.AGENT
+            files = {old / "Contents/Info.plist": "a" * 64, agent: "c" * 64, direct.DAEMON: "d" * 64}
+            text = direct.postinstall(files)
+            self.assertIn("c" * 64, text)
+            remove = "/bin/rm -f /" + str(agent)
+            self.assertEqual(text.count(remove), 1)
+            self.assertLess(text.index("c" * 64), text.index(remove))
+            self.assertLess(text.index(remove), text.index('/usr/bin/open'))
+            self.assertNotIn('rm -f /' + str(direct.DAEMON), text)
+            fresh = direct.postinstall({old / "Contents/Info.plist": "a" * 64})
+            self.assertNotIn(str(agent), fresh)
+
+    @unittest.skipUnless(os.uname().sysname == "Darwin", "uses the macOS stat syntax")
+    def test_legacy_login_guard_on_disposable_files(self):
+        data = b"legacy login fixture"
+        digest = hashlib.sha256(data).hexdigest()
+        with tempfile.TemporaryDirectory() as td:
+            directory = Path(td) / direct.AGENT.parent
+            directory.mkdir(parents=True)
+            fixture = Path(td) / direct.AGENT
+            # Evaluate just the generated guard. Both paths point into this
+            # temporary directory and the removal is replaced with a marker.
+            prefix = "agent=/" + str(direct.AGENT)
+            block = direct.postinstall({direct.AGENT: digest}).split(prefix, 1)[1].split("\nfi\n", 1)[0]
+            block = prefix + block + "\nfi\n"
+            block = block.replace("/bin/rm -f /" + str(direct.AGENT), "echo retire")
+            block = block.replace("/Library/LaunchAgents", shlex.quote(str(directory)))
+            self.assertNotIn("rm -", block)
+            self.assertNotIn("launchctl", block)
+            self.assertNotIn("/usr/bin/open", block)
+            self.assertIn('-eq 0 ]', block)
+
+            def guard(owner=os.getuid()):
+                script = block.replace("-eq 0 ]", f"-eq {owner} ]")
+                outcome = subprocess.run(["/bin/sh", "-eu"], input=script, text=True, capture_output=True)
+                return outcome.returncode, outcome.stdout.strip()
+
+            self.assertEqual(guard(), (0, ""))  # PackageKit already cleaned it
+            fixture.write_bytes(data)
+            self.assertEqual(guard(), (0, "retire"))
+            self.assertEqual(guard(os.getuid() + 1), (1, ""))
+            fixture.write_bytes(b"foreign item")
+            self.assertEqual(guard(), (1, ""))
+            target = Path(td) / "unchanged"
+            fixture.rename(target)
+            target.write_bytes(data)
+            fixture.symlink_to(target)
+            self.assertEqual(guard(), (1, ""))
+            self.assertEqual(target.read_bytes(), data)
+            target.rename(target.with_suffix(".moved"))
+            self.assertEqual(guard(), (1, ""))  # dangling symlink
 
     def test_old_menu_executable_maps_to_new_payload(self):
         new = direct.MENU / "Contents/MacOS/Disk Bridge"
@@ -67,6 +143,7 @@ class Naming(unittest.TestCase):
             self.assertEqual(pre.count("/usr/bin/shasum"), 4)
             for script in (pre, post):
                 subprocess.run(["/bin/sh", "-n"], input=script.encode(), check=True)
+            post = post.replace("/bin/rm -f /" + str(direct.AGENT), "")
             if menu == direct.MENU:
                 self.assertNotIn("/bin/rm", post)
                 continue
@@ -78,6 +155,18 @@ class Naming(unittest.TestCase):
             self.assertTrue(all(str(menu) in s for s in removed))
             self.assertLess(post.index("--verify"), post.index("/bin/rm"))
             self.assertLess(post.index("a" * 64), post.index("/bin/rm"))
+
+    def test_bundle_inventory_works_before_and_after_login_migration(self):
+        # The catalog counts two .app bundles, never the external plists.
+        files = {direct.MENU / "Contents/Info.plist": "a" * 64,
+                 direct.ACCESS / "Contents/Info.plist": "b" * 64, direct.DAEMON: "d" * 64}
+        for legacy in (True, False):
+            old = {**files, direct.AGENT: "c" * 64} if legacy else files
+            pre = direct.upgrade(old, "0.4.0.49" if legacy else "0.4.0.50")
+            self.assertIn('/usr/bin/wc -l)" -eq 6 ]', pre)
+            self.assertEqual('"gui/$uid/app.diskbridge.direct.menu"' in pre, legacy)
+            self.assertEqual("[ ! -e '/" + str(direct.AGENT) + "' ]" in pre, not legacy)
+            subprocess.run(["/bin/sh", "-n"], input=pre.encode(), check=True)
 
 
 if __name__ == "__main__":

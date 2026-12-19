@@ -33,7 +33,7 @@ BUNDLE = "app.diskbridge.direct"
 WORKER_ID = BUNDLE + ".volume"
 PKG = BUNDLE + ".install"
 VERSION = "0.4.0"
-BUILD = 49
+BUILD = 50
 MIN_OS = "26.4"
 ARCH = platform.machine()
 
@@ -124,14 +124,9 @@ def build(root, work, trial):
         *(ROOT / "macos/Menu" / (n + ".swift") for n in ("Inventory", "MenuModel", "StatusIcon", "Application")),
         HERE / "Connection.swift", HERE / "QuickState.swift", HERE / "QuickPanel.swift",
         HERE / "AccessSetup.swift", HERE / "AccessPanel.swift",
+        HERE / "Startup.swift", HERE / "MenuPresence.swift", HERE / "SettingsPanel.swift",
         HERE / "Tray.swift", "-o", root / MENU_BINARY)
     sign(root / MENU, BUNDLE)
-    metadata(root / AGENT, {
-        "Label": BUNDLE + ".menu",
-        "ProgramArguments": [str(Path("/") / MENU_BINARY)],
-        "AssociatedBundleIdentifiers": [BUNDLE],
-        "LimitLoadToSessionType": "Aqua", "RunAtLoad": True, "ProcessType": "Interactive",
-    })
     metadata(root / DAEMON, {
         "Label": SERVICE,
         "ProgramArguments": [str(Path("/") / ACCESS / "Contents/MacOS/DiskBridgeAccess")],
@@ -144,7 +139,7 @@ def build(root, work, trial):
     return seal
 
 
-def manifest(root, menu=MENU):
+def manifest(root, menu=MENU, *, predecessor=False):
     result = {}
     for p in root.rglob("*"):
         rel = p.relative_to(root)
@@ -155,7 +150,8 @@ def manifest(root, menu=MENU):
         need(p.suffix not in (".provisionprofile", ".mobileprovision", ".pem", ".p12", ".appex"), "Private file")
         need(not p.stat().st_mode & 0o6022, "Untrusted permissions")
         result[rel] = hashlib.sha256(p.read_bytes()).hexdigest()
-    need(len(result) == 13, f"Unexpected file count {len(result)}")
+    need(DAEMON in result and (predecessor or AGENT not in result), "Wrong service layout")
+    need(len(result) == 12 + int(AGENT in result), f"Unexpected file count {len(result)}")
     return result
 
 
@@ -205,7 +201,7 @@ def previous(stage, source, trial, migrate=False):
     need(root.is_dir() and root.resolve() == root, "Unknown package structure")
     menu = LEGACY_MENU if (root / LEGACY_MENU).is_dir() else MENU
     worker = menu / WORKER.relative_to(MENU)
-    files = manifest(root, menu)
+    files = manifest(root, menu, predecessor=True)
     account(root / menu, BUNDLE)
     account(root / ACCESS, SERVICE)
     seal = account(root / worker, WORKER_ID)
@@ -215,6 +211,7 @@ def previous(stage, source, trial, migrate=False):
     number = info["CFBundleVersion"]
     need(info["CFBundleShortVersionString"] == VERSION and re.fullmatch("[1-9][0-9]*", number)
          and int(number) < BUILD, "Only an earlier build of this version can be upgraded")
+    need((AGENT in files) == (int(number) < 50), "Unexpected predecessor login mechanism")
     if tag is None and number == "41":
         tag = b"trial subtree changed" in (root / worker).read_bytes()
     helper = plistlib.loads((root / ACCESS / "Contents/Info.plist").read_bytes())
@@ -241,13 +238,16 @@ def upgrade(files, version):
     legacy = any(LEGACY_MENU in path.parents for path in files)
     checks, _, dirs = owned_files(files, LEGACY_MENU if legacy else MENU)
     # Reject extra content instead of implicitly removing it during a bundle upgrade.
-    total = len(dirs) + len(files) - 2
+    total = len(dirs) + len(files.keys() - {DAEMON, AGENT})
     checks.append(f'[ "$(/usr/bin/find "$menu" "$access" -print | /usr/bin/wc -l)" -eq {total} ] || exit 1')
     for path in sorted(dirs | files.keys()):
         p = shlex.quote("/" + str(path))
         checks.append(f'[ "$(/usr/bin/stat -f %u {p})" -eq 0 ] || exit 1')
     need(re.fullmatch(r"[0-9]+(?:\.[0-9]+){3}", version), "Invalid predecessor")
     template = (HERE / "install/upgrade").read_text()
+    if AGENT not in files:
+        checks.insert(0, f"[ ! -L '/{AGENT}' ] && [ ! -e '/{AGENT}' ] || exit 1")
+        template = template.replace('"gui/$uid/app.diskbridge.direct.menu" ', '')
     if legacy:
         # Require the old sealed bundle and a vacant new location. The old
         # menu stays intact until the replacement has passed verification.
@@ -258,6 +258,19 @@ def upgrade(files, version):
 
 def postinstall(files):
     template = (HERE / "install/postinstall").read_text()
+    if AGENT in files:
+        # The old, idle job was stopped during preinstall. PackageKit may
+        # already have removed its plist. Never retire an unrecognized file.
+        checks, deletes, _ = owned_files({AGENT: files[AGENT]})
+        template = template.replace("# RETIRE_AGENT", "\n".join([
+            f"agent=/{AGENT}",
+            '[ ! -L /Library/LaunchAgents ] && [ ! -L "$agent" ] || exit 1',
+            'if [ -e "$agent" ]; then',
+            *checks,
+            '[ "$(/usr/bin/stat -f %u "$agent")" -eq 0 ] || exit 1',
+            *deletes,
+            'fi',
+        ]))
     old = {p: sha for p, sha in files.items() if LEGACY_MENU in p.parents}
     if not old:
         return template
@@ -374,7 +387,7 @@ def main():
         update = None
         if args.upgrade_from:
             old, version = previous(stage, args.upgrade_from, trial is not None, args.migrate_trial)
-            need({current_path(p) for p in old} == files.keys(), "Unexpected predecessor paths")
+            need({current_path(p) for p in old if p != AGENT} == files.keys(), "Unexpected predecessor paths")
             update = upgrade(old, version)
         installer, uninstaller = stage / (name + ".pkg"), stage / (name + "-Remove.pkg")
         scripts = stage / "install"
@@ -396,11 +409,10 @@ def main():
         for info in (menu_info, access_info):
             need(info["DiskBridgePrivateTrial"] is bool(trial) and info["CFBundleVersion"] == str(BUILD)
                  and info["CFBundleShortVersionString"] == VERSION, "Incorrect build version or scope")
-        login = plistlib.loads((payload / AGENT).read_bytes())
         need(menu_info["CFBundleDisplayName"] == menu_info["CFBundleName"] == MENU_BINARY.name
              and menu_info["CFBundleExecutable"] == MENU_BINARY.name
              and menu_info["LSUIElement"] is True and (payload / MENU_BINARY).is_file()
-             and login["ProgramArguments"] == [str(Path("/") / MENU_BINARY)],
+             and not (payload / AGENT).exists(),
              "Menu name or launch path mismatch")
         executables = {p for p in files if os.access(payload / p, os.X_OK)}
         need(executables == {MENU_BINARY, WORKER, ACCESS / "Contents/MacOS/DiskBridgeAccess"},

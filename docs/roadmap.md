@@ -2,12 +2,17 @@
 
 [Current release](https://github.com/CroissanTTs/DiskBridge/releases/tag/v0.4.0) · [简体中文](#简体中文)
 
-## Planned for the next version
+## In development
 
-These changes are planned for a future build. The current v0.4.0 download remains unchanged.
+The public v0.4.0 download is still build 49. The settings below are available in the build 50 source.
 
-- **Language.** Add English to the app and installer, including the access prompts, write failures and safe-eject messages. Keep Simplified Chinese available.
-- **Login and menu bar.** Provide separate settings for starting at login and showing the menu bar icon. Hiding the icon should leave active drives available. Opening Disk Bridge from Applications or Spotlight should restore access to settings and safe eject.
+Open the gear in the menu bar panel to change three settings independently.
+
+- **登录时自动启动** starts Disk Bridge when you sign in to your Mac. It defaults to on. Turning it off leaves the current session running.
+- **显示菜单栏图标** controls the menu bar icon. You can also hold Command and drag the icon out of the menu bar. Active volumes stay connected. Open Disk Bridge from Applications or Spotlight to restore the icon or use **硬盘菜单** to eject a drive safely.
+- **NTFS 自动写入** controls automatic access to eligible NTFS volumes. Initial permission checks and consent still apply. Save and close documents before pausing writes.
+
+English for the app and installer is planned, including permission prompts, write failures and safe-eject messages. Simplified Chinese will remain available.
 
 ## Verification priorities
 
@@ -17,9 +22,14 @@ These changes are planned for a future build. The current v0.4.0 download remain
 
 ## 简体中文
 
-以下是后续版本的开发计划。当前下载仍是 v0.4.0 第 49 版。
+当前公开下载仍是 v0.4.0 第 49 版。以下设置已加入第 50 版开发源码。
 
-- **语言**　为应用和安装器增加英文界面，覆盖权限说明、写入失败和安全推出提示，保留简体中文。
-- **登录与菜单栏**　分开控制登录时启动和图标显示。隐藏图标后保持已接管的卷可用，从「应用程序」或 Spotlight 再次打开盘桥，可以进入设置、恢复图标和安全推出。
+点击菜单栏面板里的齿轮，可以分别调整三项设置。
+
+- **登录时自动启动** 默认开启，登录 Mac 后在后台运行。关闭自启不影响本次使用。
+- **显示菜单栏图标** 可以关闭，也可以按住 ⌘ 把图标拖出菜单栏。已接管的卷保持连接。从「应用程序」或 Spotlight 打开 Disk Bridge，可恢复图标，或通过「硬盘菜单」安全推出。
+- **NTFS 自动写入** 控制是否接管通过安全检查的外接 NTFS 数据卷。首次使用仍需验证权限并确认启用。暂停写入前，请先保存并关闭文档。
+
+下一步计划为应用和安装器增加英文界面，覆盖权限说明、写入失败和安全推出提示，保留简体中文。
 
 优先复测新机安装、同名双盘、重新连接、真实文档保存、文件占用及 Windows 往返。性能测试将重点对照同盘 APFS 与 NTFS 的 64 GiB 工作量，同时记录工程首次创建、单次保存耗时、推出等待和前台响应。优化前先测量 CPU、内存和能耗，保留同步、失败报错与恢复校验。

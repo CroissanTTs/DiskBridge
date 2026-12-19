@@ -50,7 +50,7 @@ import AppKit
             NSApp.appearance=NSAppearance(named:style)
             for (name, volumes) in states {
                 let checking = name == "verifying"
-                var actions: [MenuAction] = [.quit,.automatic,.refresh]
+                var actions: [MenuAction] = [.quit,.automatic,.refresh,.tools]
                 actions += volumes.map { .open($0) }
                 if !volumes.isEmpty { actions.append(.eject(volumes)) }
                 if name == "privacy" { actions.append(.privacy) }
@@ -89,6 +89,11 @@ import AppKit
                 visit(panel.view)
                 precondition(foundNetworkHint == (name=="network"))
                 precondition(events.contains(.menu))
+                guard events.filter({ $0 == .command(.tools) }).count == (checking ? 0 : 1)
+                else {
+                    print("FAIL Expected one settings entry in the idle panel and none while verifying")
+                    exit(1)
+                }
                 if checking { precondition(events == [.menu]) }
                 if name == "ready" {
                     for a in [MenuAction.quit,.refresh,.open(ready),.eject(volumes)] {

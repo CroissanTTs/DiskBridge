@@ -73,7 +73,12 @@ struct DirectCheck {
         precondition(view.apply("checking\t") && view.apply("acquiring\t"))
         precondition(view.apply("ready\t/Volumes/测试 1") && view.canOpen && view.canEject)
         precondition(view.volume.mount == "/Volumes/测试 1" && !view.volume.readOnly)
+        guard view.backgroundWarning(workerFailed: true) != nil else {
+            print("FAIL a hidden app must signal an unexpected worker exit after mount")
+            exit(1)
+        }
         precondition(view.apply("busy\t") && view.canOpen)
+        precondition(view.backgroundWarning() == nil)
         precondition(view.apply("verifying\t") && !view.canOpen && !view.canEject && !view.mayUnplug)
         precondition(!view.apply("ready\t/Volumes/a"))
         precondition(view.apply("verifiedGiB\t1") && view.verifiedGiB == 1)
@@ -82,9 +87,11 @@ struct DirectCheck {
         precondition(!view.apply("verifiedGiB\t129 /Volumes/Data"))
         var interrupted = view
         precondition(interrupted.apply("interrupted\t") && !interrupted.mayUnplug)
+        precondition(interrupted.backgroundWarning()?.contains("保存") == true)
         precondition(interrupted.terminal && interrupted.hint?.contains("保存") == true)
         precondition(!interrupted.apply("ejected\t"))
         precondition(view.apply("ejected\t") && view.mayUnplug)
+        precondition(view.backgroundWarning() == nil)
         precondition(!view.apply("failed\t5 disk"))
         var check = ProgressView(d)
         precondition(!check.apply("endpoint\t1"))
@@ -124,13 +131,17 @@ struct DirectCheck {
         print("PASS one root check per launch, rejected stale identity, denied network volume and retry")
         var lost = ProgressView(d)
         precondition(lost.apply("failed\t1 access: Operation not permitted"))
+        precondition(lost.backgroundWarning(workerFailed: true) == nil)
         precondition(lost.needsPrivacy && !lost.mayUnplug && !lost.canOpen)
         var f = ProgressView(d)
         precondition(!f.apply("ejected\t") && f.apply("checking\t") && f.apply("acquiring\t"))
         precondition(f.apply("ready\t/Volumes/测试") && f.apply("stopped\t"))
+        precondition(f.backgroundWarning() != nil)
         precondition(!f.canOpen && f.canEject && !f.mayUnplug)
         precondition(f.apply("verifying\t") && f.apply("failed\t5 flush"))
         precondition(!f.mayUnplug && !f.needsPrivacy)
+        precondition(f.backgroundWarning()?.contains("核验") == true)
+        print("PASS background warnings for write failure, interrupted mount, worker exit and final verification")
         print("PASS auto eligibility, duplicate events, same-BSD replacement, busy, permission denial, late flush, safe eject")
     }
 }

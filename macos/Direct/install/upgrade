@@ -27,8 +27,7 @@ idle
 /usr/sbin/pkgutil --pkg-info app.diskbridge.direct.install | /usr/bin/grep -Fxq 'version: PREVIOUS_VERSION'
 uid=$(/usr/bin/stat -f %u /dev/console)
 [ "$uid" -ge 501 ] || exit 1
-# Unregister the two *idle* launch jobs before replacing their sealed executables.
-# The normal postinstall script brings back only the new jobs.
+# Stop only verified idle jobs. New builds keep only the access daemon.
 for label in "gui/$uid/app.diskbridge.direct.menu" system/app.diskbridge.direct.access
 do
     idle

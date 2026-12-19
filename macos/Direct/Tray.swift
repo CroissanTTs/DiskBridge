@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 import AppKit
 import Darwin
+import ServiceManagement
 
 @MainActor private final class Job {
     let process = Process()
@@ -24,8 +25,20 @@ import Darwin
 }
 
 @MainActor final class Tray: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopoverDelegate {
-    private let status = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+    private let status: NSStatusItem
+    private let preferences: UserDefaults
+    private let startup: Startup
+    private let readVolumes: @Sendable () throws -> [TrayVolume]
+    private let loginLaunch: () -> Bool
     private let menu = NSMenu()
+    private lazy var presence = MenuPresence(item: status, preferences: preferences)
+    private var preferencesPanel: SettingsPanel?
+    private var version: String {
+        let info = Bundle.main.infoDictionary
+        guard let release = info?["CFBundleShortVersionString"] as? String else { return "" }
+        guard let build = info?["CFBundleVersion"] as? String else { return release }
+        return "\(release) (\(build))"
+    }
     private var physical = [TrayVolume]()
     private var schedule = Connections()
     private var workers = [Attachment: Job]()
@@ -54,12 +67,31 @@ import Darwin
     private var last = ""
     private var ejecting: (group: [TrayVolume], managed: Set<Attachment>)?
     private var busy: Bool { quitting || ejecting != nil }
-    private let preferences = UserDefaults.standard
+
     private var key: String { scopePolicy.key }
     private var scope: String { scopePolicy.explanation }
 
+    init(item: NSStatusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength),
+         preferences: UserDefaults = .standard, startup: Startup? = nil,
+         readVolumes: @escaping @Sendable () throws -> [TrayVolume] = { try Catalog.snapshots() },
+         loginLaunch: @escaping () -> Bool = { Startup.loginEvent(NSAppleEventManager.shared().currentAppleEvent) }) {
+        self.status = item
+        self.preferences = preferences
+        self.startup = startup ?? Startup(preferences: preferences)
+        self.readVolumes = readVolumes
+        self.loginLaunch = loginLaunch
+        super.init()
+    }
+
     func applicationDidFinishLaunching(_ notification: Notification) {
         signal(SIGPIPE, SIG_IGN)
+        let login = loginLaunch()
+        presence.onChange = { [weak self] visible in
+            guard let self else { return }
+            if !visible { popup?.close() }
+            renderSettings()
+        }
+        startup.initialize()
         status.button?.image = StatusIcon.image()
         status.button?.toolTip = "Disk Bridge"
         status.button?.setAccessibilityLabel("Disk Bridge")
@@ -79,12 +111,15 @@ import Darwin
         render()
         refresh()
         finishDiscovery()
-        if !access.complete && (preferences.object(forKey: key) == nil || preferences.bool(forKey: key)) {
+        if Startup.opening(reopen: false, login: login, icon: presence.visible) == .settings {
+            showSettings()
+        } else if !login && !access.complete &&
+                    (preferences.object(forKey: key) == nil || preferences.bool(forKey: key)) {
             // Never launch Settings from a timer. First let the installation
             // window settle, then show only the explanation.
             Task { [weak self] in
                 try? await Task.sleep(for: .milliseconds(1800))
-                guard let self, accessPanel == nil, !access.complete, !busy else { return }
+                guard let self, accessPanel == nil, preferencesPanel == nil, !access.complete, !busy else { return }
                 presentAccess()
             }
         }
@@ -112,7 +147,8 @@ import Darwin
         refreshTask = Task { [weak self] in
             if delay > 0 { try? await Task.sleep(for: .milliseconds(delay)) }
             guard let self, !Task.isCancelled else { return }
-            let current = await Task.detached(priority: .utility) { try? Catalog.snapshots() }.value
+            let read = readVolumes
+            let current = await Task.detached(priority: .utility) { try? read() }.value
             guard !Task.isCancelled else { return }
             checking = false
             failed = current == nil
@@ -192,6 +228,7 @@ import Darwin
                 if job.view.state == .verifying { self?.showVerification() }
             }
         }
+        if job.view.state == .stopped { warnIfHidden(job.view) }
         if job.view.canOpen && !enabled && job.view.state != .busy { job.send(112) }
         render()
     }
@@ -225,6 +262,7 @@ import Darwin
         } else if view.state == .disconnected {
             last = "已完成核验，请检查其他分区后推出整盘"
         }
+        warnIfHidden(view, workerFailed: exit != 0 || !view.terminal)
         if !workers.values.contains(where: { $0.view.state == .verifying }) {
             verifyPanel?.orderOut(nil)
             verifyPanel = nil
@@ -279,8 +317,9 @@ import Darwin
         for var item in items {
             if case .quit = item.action { item.title = "退出 Disk Bridge" }
             if case .tools = item.action {
-                item.title = "使用说明与设置…"
-                item.symbol = "info.circle"
+                item.title = "设置…"
+                item.shortcut = ","
+                item.symbol = "gearshape"
             }
             if case .settings = item.action {
                 if !last.isEmpty { result.append(MenuRow(title: last)) }
@@ -329,16 +368,13 @@ import Darwin
     }
 
     private func showPanel() {
-        guard let button = status.button else { return }
+        guard presence.visible, let button = status.button else { showSettings(); return }
         if popup?.isShown == true { return }
         #if DISKBRIDGE_DIRECT_TRIAL
         let trial = true
         #else
         let trial = false
         #endif
-        let info = Bundle.main.infoDictionary
-        let version = [info?["CFBundleShortVersionString"], info?["CFBundleVersion"]]
-            .compactMap { $0 as? String }.joined(separator: " · ")
         let controller = QuickPanel(trial: trial, icon: NSApp.applicationIconImage, version: version)
         controller.send = { [weak self] event in
             guard let self else { return }
@@ -365,14 +401,15 @@ import Darwin
         lastClose = ProcessInfo.processInfo.systemUptime
         popup = nil
     }
-    private func showCommands() {
-        guard let button = status.button else { return }
+    private func showCommands(from anchor: NSView? = nil) {
+        guard let button = anchor ?? status.button else { return }
         popup?.close()
         menu.popUp(positioning: nil, at: NSPoint(x: 0, y: button.bounds.maxY), in: button)
     }
     func menuWillOpen(_ menu: NSMenu) { refresh(delay: 80) }
     func menuNeedsUpdate(_ menu: NSMenu) { render() }
     private func render() {
+        renderSettings()
         let rows = rows()
         if let popover = popup, popover.isShown,
            let panel = popover.contentViewController as? QuickPanel {
@@ -494,28 +531,75 @@ import Darwin
     }
     private func settings(privacy: Bool) {
         if privacy { presentAccess(); return }
-        if let url = URL(string: "x-apple.systempreferences:com.apple.LoginItems-Settings.extension") {
-            NSWorkspace.shared.open(url)
-        }
+        SMAppService.openSystemSettingsLoginItems()
     }
-    private func summary() {
-        guard !setupInProgress else { return }
-        let box = NSAlert()
-        box.messageText = "Disk Bridge"
-        let title = !access.complete ? "请先完成磁盘权限设置" : automatic ? "已开启自动写入" : "已暂停自动写入"
-        let summary = QuickState.display(volumes, failed: failed).prefix(7).map { "\($0.name)  ·  \($0.format)  ·  \($0.mode)" }.joined(separator: "\n")
-        let text = summary.isEmpty ? "暂无外接硬盘" : summary
-        box.informativeText = "\(title)\n\(scope)\n\n\(text)\n\n系统将本机入口归为网络宗卷。如有提示，请允许 Disk Bridge 访问网络宗卷。使用后请从右上角菜单安全推出。"
-        box.addButton(withTitle: "关闭")
-        box.addButton(withTitle: "打开 Finder")
-        box.addButton(withTitle: !access.complete ? "继续设置磁盘权限…" : "后台服务…")
-        NSApp.activate()
-        switch box.runModal() {
-        case .alertSecondButtonReturn:
-            if !failed, let single = volumes.first(where: { $0.mounted && $0.mountedBy == "nfs" }) { open(single) }
+
+    private func warnIfHidden(_ view: ProgressView, workerFailed: Bool = false) {
+        guard !presence.visible, let warning = view.backgroundWarning(workerFailed: workerFailed) else { return }
+        last = warning + " · " + String(view.original.name.prefix(24))
+        // Surface the failure without stealing focus from the editor.
+        showSettings(warning: last)
+    }
+
+    private func showSettings(warning: String? = nil) {
+        if setupInProgress && warning == nil { accessPanel?.show(); return }
+        popup?.close()
+        if preferencesPanel == nil {
+            let panel = SettingsPanel(icon: NSApp.applicationIconImage, version: version)
+            // Use the same live menu and device identity checks even without
+            // an NSStatusBarButton to anchor the menu.
+            panel.devicesButton.menu = menu
+            panel.onAction = { [weak self] in self?.settingsAction($0) }
+            panel.onFocus = { [weak self] in
+                self?.startup.refresh()
+                self?.renderSettings()
+            }
+            panel.onClose = { [weak self] in self?.preferencesPanel = nil }
+            preferencesPanel = panel
+        }
+        if let warning { preferencesPanel?.showWarning(warning) }
+        startup.refresh()
+        renderSettings()
+        if warning == nil { preferencesPanel?.show() }
+        else { preferencesPanel?.window.orderFrontRegardless() }
+    }
+
+    private func renderSettings() {
+        guard let panel = preferencesPanel else { return }
+        let progress = workers.values.first(where: { $0.view.state == .verifying })?.view.status
+        let message: String
+        if let progress { message = progress }
+        else if !notice.isEmpty { message = notice }
+        else if failed { message = "未能更新设备列表，请刷新后再操作" }
+        else if checking { message = "正在检查硬盘…" }
+        else if volumes.isEmpty { message = "暂无外接硬盘" }
+        else { message = "已连接 \(volumes.count) 个外接卷" }
+        panel.update(login: startup.enabled, system: startup.system, visible: presence.visible,
+                     automatic: automatic, authorized: access.complete, busy: busy, message: message)
+    }
+
+    private func settingsAction(_ action: SettingsPanel.Action) {
+        guard let panel = preferencesPanel else { return }
+        defer { renderSettings() }
+        switch action {
+        case .login(let requested):
+            startup.setEnabled(requested)
+            if requested && startup.system == .needsApproval { settings(privacy: false) }
+        case .visibility(let shown):
+            presence.setVisible(shown)
+        case .automatic(let requested):
+            guard !busy, !setupInProgress else { return }
+            setAutomatic(requested)
+        case .help: panel.showGuide(scope: scope)
+        case .system: settings(privacy: false)
+        case .devices:
+            guard !busy else { return }
+            showCommands(from: panel.devicesButton)
+        case .finder:
+            guard !busy else { return }
+            let available = volumes.filter { $0.mounted && $0.mountedBy == "nfs" }
+            if !failed, available.count == 1, let only = available.first { open(only) }
             else { NSWorkspace.shared.open(URL(fileURLWithPath: "/Volumes", isDirectory: true)) }
-        case .alertThirdButtonReturn: settings(privacy: !access.complete)
-        default: break
         }
     }
     private func open(_ device: TrayVolume) {
@@ -584,7 +668,7 @@ import Darwin
         guard !busy, rows().contains(where: { $0.action == action }) else { refresh(); return }
         switch action {
         case .open(let device): open(device)
-        case .tools: summary()
+        case .tools: showSettings()
         case .refresh: retry()
         case .automatic: setAutomatic(!automatic)
         case .privacy: settings(privacy: true)
@@ -595,9 +679,19 @@ import Darwin
         }
     }
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
-        if !access.complete { presentAccess() }
-        else if verifyPanel == nil && !setupInProgress { showPanel() }
+        if let verifyPanel { verifyPanel.orderFrontRegardless() }
+        else if setupInProgress { accessPanel?.show() }
+        else if preferencesPanel != nil ||
+                Startup.opening(reopen: true, login: false, icon: presence.visible) == .settings { showSettings() }
+        else if !access.complete { presentAccess() }
+        else { showPanel() }
         return true
+    }
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
+    func applicationWillTerminate(_ notification: Notification) {
+        presence.stopObserving()
+        refreshTask?.cancel()
+        settleTask?.cancel()
     }
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         if ejecting != nil { return .terminateCancel }
