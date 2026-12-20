@@ -62,6 +62,37 @@ class Naming(unittest.TestCase):
             self.assertIn("登录时", info)
             self.assertIn("Spotlight", info)
 
+    def test_removal_uses_the_verified_app_for_the_console_user(self):
+        # Run only the control flow before deletion. Record launchctl arguments
+        # instead of changing the real login item or launching an application.
+        script = (direct.HERE / "install/remove").read_text().split("# REMOVE_CONTENTS", 1)[0]
+        script = script.replace("/usr/bin/pgrep", "false").replace("/sbin/mount", "true")
+        script = script.replace("/usr/bin/stat -f %u /dev/console", 'echo "$TEST_UID"')
+        script = script.replace("/bin/launchctl", "record_launchctl")
+        self.assertNotIn("/bin/rm", script)
+        self.assertNotIn("/bin/launchctl", script)
+        hook = """
+record_launchctl() {
+    case "$1" in
+        print) [ "$2" = "gui/$TEST_UID" ] ;;
+        asuser) printf '%s\\n' "$@"; return "$TEST_RESULT" ;;
+        bootout) stopped=true ;;
+        *) exit 90 ;;
+    esac
+}
+"""
+        expected = ["asuser", "501", "/usr/bin/sudo", "-n", "-H", "-u", "#501", "--",
+                    "/" + str(direct.MENU_BINARY), "--diskbridge-unregister-login"]
+        for uid, status, calls in [(501, 0, expected), (0, 0, []), (501, 23, expected)]:
+            with self.subTest(uid=uid, status=status):
+                r = subprocess.run(["/bin/sh", "-s", "--", "test.pkg", "/", "/"],
+                                   input=hook + script + '\n[ "$stopped" = true ]\necho ready-to-remove\n', text=True,
+                                   env={"TEST_UID": str(uid), "TEST_RESULT": str(status)},
+                                   capture_output=True, timeout=10)
+                self.assertEqual(r.returncode, status, r.stderr)
+                after = [] if status else ["ready-to-remove"]
+                self.assertEqual(r.stdout.splitlines(), calls + after)
+
     def test_retire_only_a_pinned_old_agent(self):
         for old in (direct.MENU, direct.LEGACY_MENU):
             agent = direct.AGENT

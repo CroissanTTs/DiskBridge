@@ -6,6 +6,7 @@ set -eu
 [ "$3" = / ] || exit 1
 PATH=/usr/bin:/bin:/usr/sbin:/sbin
 export PATH
+menu='/Applications/Disk Bridge.app'
 if /usr/bin/pgrep -x '(Disk Bridge|DiskBridgeDirect)' >/dev/null ||
    /usr/bin/pgrep -f '^/Applications/Disk Bridge[.]app/Contents/Helpers/DiskBridgeVolume ' >/dev/null ||
    /sbin/mount | /usr/bin/grep -F -q '/svc>:/DiskBridge-'; then
