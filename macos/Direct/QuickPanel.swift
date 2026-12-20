@@ -183,6 +183,7 @@ private final class PanelButton: NSButton {
         return h
     }
     private func devices(_ state: QuickState) -> CGFloat {
+        let language = state.language
         let content = Surface()
         let w = width - 28
         var y: CGFloat = 0
@@ -192,9 +193,9 @@ private final class PanelButton: NSButton {
             content.addSubview(box)
             glyph(state.failed ? "exclamationmark.triangle" : "externaldrive", in: box,
                   .init(x: 17, y: 23, width: 34, height: 30), color: .secondaryLabelColor)
-            let title = state.failed ? "无法读取设备列表" : state.checking ? "正在查找硬盘…" : "暂无外接硬盘"
+            let title = state.failed ? language(.listingFailed) : state.checking ? language(.searching) : language(.empty)
             text(title, in: box, .init(x: 66, y: 17, width: 227, height: 20), size: 14, weight: .semibold)
-            let hint = state.failed ? "请刷新设备，或检查后台服务" : "接入硬盘后，卷会显示在这里"
+            let hint = state.failed ? language(.checkServiceHint) : language(.connectHint)
             text(hint, in: box, .init(x: 66, y: 41, width: 227, height: 19), size: 12, color: .secondaryLabelColor)
             y += 76
         }
@@ -208,9 +209,11 @@ private final class PanelButton: NSButton {
             drive.mounted = entry.readable
             drive.setAccessibilityElement(false)
             row.addSubview(drive)
-            let short = entry.status.count <= 5
+            let font = NSFont.systemFont(ofSize: 11.5, weight: .medium)
+            let measured = ceil((entry.status as NSString).size(withAttributes: [.font: font]).width)
+            let short = measured <= 94
             let end = entry.eject == nil ? w - 12 : w - 47
-            let badge: CGFloat = short ? 61 : 0
+            let badge: CGFloat = short ? measured + 12 : 0
             let name = text(entry.name, in: row, .init(x: 62, y: 12, width: end - 62 - badge, height: 21),
                             size: 14, weight: .semibold)
             name.lineBreakMode = .byTruncatingMiddle
@@ -223,11 +226,11 @@ private final class PanelButton: NSButton {
             }
             if let action = entry.open {
                 button(in: row, .init(x: 4, y: 4, width: end - 3, height: 56),
-                       "在访达中打开「\(entry.name)」", event: .command(action))
+                       language(.openVolume(entry.name)), event: .command(action))
             }
             if let eject = entry.eject {
                 button(in: row, .init(x: w - 41, y: 17, width: 32, height: 32),
-                       entry.multiple ? "安全推出整块硬盘及其所有分区" : "安全推出「\(entry.name)」",
+                       entry.multiple ? language(.ejectPartitions) : language(.ejectVolume(entry.name)),
                        symbol: "eject", event: .command(eject))
             }
             var h: CGFloat = 66
@@ -252,6 +255,7 @@ private final class PanelButton: NSButton {
 
     func present(_ state: QuickState) {
         guard model != state else { return }
+        let language = state.language
         let position = scroll?.contentView.bounds.origin ?? .zero
         model = state
         view.subviews.forEach { $0.removeFromSuperview() }
@@ -263,7 +267,7 @@ private final class PanelButton: NSButton {
         view.addSubview(brand)
         text("Disk Bridge", in: view, .init(x: 50, y: 15, width: width - 105, height: 22),
              size: 15, weight: .semibold)
-        button(in: view, .init(x: width - 45, y: 11, width: 30, height: 30), "刷新设备",
+        button(in: view, .init(x: width - 45, y: 11, width: 30, height: 30), language(.refresh),
                symbol: "arrow.clockwise", key: "r", active: state.can(.refresh), event: .command(.refresh))
         var y = 52 + devices(state)
         if let scroll, position.y > 0, let doc = scroll.documentView {
@@ -276,15 +280,15 @@ private final class PanelButton: NSButton {
         if state.can(.privacy) {
             y += 6
             button(in: view, .init(x: 14, y: y, width: width - 28, height: 32),
-                   "在完全磁盘访问权限中开启 DiskBridge Access", title: "允许磁盘访问…",
+                   language(.accessHelp), title: language(.allowDisk),
                    event: .command(.privacy))
             y += 32
         }
-        text("NTFS 自动写入", in: view, .init(x: 19, y: y + 14, width: width - 82, height: 20),
+        text(language(.automatic), in: view, .init(x: 19, y: y + 14, width: width - 82, height: 20),
              size: 13, weight: .medium)
-        var detail = state.automatic ? "通过检查后，可在访达整卷读写" : "新接入的 NTFS 卷保持系统原有状态"
+        var detail = state.automatic ? language(.volumeWriteHint) : language(.nativeHint)
         #if DISKBRIDGE_DIRECT_TRIAL || DISKBRIDGE_SETUP_TESTS
-        if trial { detail = "测试范围仅限 Data 的 Bench 目录" }
+        if trial { detail = language(.trialHint) }
         #endif
         text(detail, in: view, .init(x: 19, y: y + 35, width: width - 82, height: 19),
              size: 11.5, color: .secondaryLabelColor)
@@ -296,19 +300,19 @@ private final class PanelButton: NSButton {
         toggle.isEnabled = state.can(.automatic)
         toggle.target = self
         toggle.action = #selector(toggleAutomaticWrite)
-        toggle.setAccessibilityLabel("NTFS 自动写入")
+        toggle.setAccessibilityLabel(language(.automatic))
         view.addSubview(toggle)
         y += 66
         line(in: view, 16, y, width - 32)
-        button(in: view, .init(x: 10, y: y + 7, width: 95, height: 29),
-               "打开菜单", symbol: "ellipsis.circle", title: "打开菜单", key: "o", event: .menu)
-        let stamp = text(version, in: view, .init(x: 112, y: y + 13, width: width - 197, height: 18),
+        button(in: view, .init(x: 10, y: y + 7, width: 103, height: 29),
+               language(.menu), symbol: "ellipsis.circle", title: language(.menu), key: "o", event: .menu)
+        let stamp = text(version, in: view, .init(x: 118, y: y + 13, width: width - 203, height: 18),
                          size: 11.5, color: .secondaryLabelColor)
         stamp.alignment = .right
         button(in: view, .init(x: width - 79, y: y + 7, width: 30, height: 29),
-               "设置…", symbol: "gearshape", key: ",", active: state.can(.tools), event: .command(.tools))
+               language(.settings), symbol: "gearshape", key: ",", active: state.can(.tools), event: .command(.tools))
         button(in: view, .init(x: width - 45, y: y + 7, width: 30, height: 29),
-               "退出 Disk Bridge", symbol: "power", key: "q", active: state.can(.quit), event: .command(.quit))
+               language(.quit), symbol: "power", key: "q", active: state.can(.quit), event: .command(.quit))
         let size = NSSize(width: width, height: y + 43)
         view.setFrameSize(size)
         preferredContentSize = size

@@ -7,7 +7,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-from direct import BUILD, VERSION
+from direct import BUILD, LANGUAGES, VERSION, privacy_text, write_localized_info
 from macos import ROOT, WORK, make_icon, need
 
 MAC = ROOT / "macos"
@@ -17,6 +17,28 @@ LAB = ROOT / "lab/ntfs_local"
 
 def run(*args):
     subprocess.run(args, check=True, cwd=ROOT, timeout=120)
+
+
+def test_bundle(temp, compiler):
+    # Only the test process receives these arguments. User preferences and
+    # the real login item are untouched.
+    contents = temp / "LanguageTest.app/Contents"
+    executable = contents / "MacOS/LanguageTest"
+    executable.parent.mkdir(parents=True)
+    write_localized_info(contents, {
+        "CFBundleIdentifier": "test.diskbridge.language",
+        "CFBundleExecutable": executable.name,
+        "CFBundlePackageType": "APPL",
+        "LSBackgroundOnly": True,
+    }, {lang: privacy_text(lang) for lang in LANGUAGES})
+    run(*compiler, MAC / "Menu/Language.swift", DIRECT / "tests/bundle_case.swift", "-o", executable)
+    for tag, language in [
+        ("en-GB", "en"), ("zh-CN", "zh-Hans"), ("zh-SG", "zh-Hans"),
+        ("zh-TW", "zh-Hant"), ("zh-HK", "zh-Hant"), ("zh-MO", "zh-Hant"),
+        ("ja-JP,zh-TW", "zh-Hant"), ("ja-JP", "en"),
+    ]:
+        run(executable, language, "-AppleLanguages", f"({tag})")
+    print("PASS unique bundle languages and macOS privacy text for eight preference lists", flush=True)
 
 
 def main():
@@ -29,7 +51,10 @@ def main():
         make_icon(temp, icon)
         common = ["xcrun", "swiftc", "-swift-version", "6", "-warnings-as-errors",
                   "-parse-as-library", "-D", "DISKBRIDGE_DIRECT", "-D", "DISKBRIDGE_SETUP_TESTS"]
-        sources = [MAC / "Common/Access.swift", MAC / "HostShared/Selection.swift",
+        test_bundle(temp, common)
+        strings = [MAC / "Menu/Language.swift", DIRECT / "Strings.swift"]
+        picker = DIRECT / "LanguagePicker.swift"
+        sources = [*strings, MAC / "Common/Access.swift", MAC / "HostShared/Selection.swift",
                    MAC / "HostShared/EventsNotice.swift", MAC / "Menu/Inventory.swift",
                    MAC / "Menu/MenuModel.swift", MAC / "Menu/StatusIcon.swift",
                    DIRECT / "Connection.swift", DIRECT / "QuickState.swift", DIRECT / "QuickPanel.swift"]
@@ -38,23 +63,33 @@ def main():
         presence = DIRECT / "MenuPresence.swift"
         settings = DIRECT / "SettingsPanel.swift"
         for test, files, args in (
+            ("language", strings, []),
+            ("translation", sources, []),
             ("login_entry", [startup], []),
             ("presence", [presence], []),
-            ("settings", [startup, settings], [icon, temp, f"{VERSION} ({BUILD})"]),
-            ("tray", [*sources, setup, DIRECT / "AccessPanel.swift", startup, presence, settings,
+            ("settings", [*strings, picker, startup, settings], [f"{VERSION} ({BUILD})"]),
+            ("tray", [*sources, picker, setup, DIRECT / "AccessPanel.swift", startup, presence, settings,
                       DIRECT / "Tray.swift"], []),
-            ("setup", [setup], []),
-            ("access_panel", [setup, DIRECT / "AccessPanel.swift"], [icon, temp]),
+            ("setup", [*strings, setup], []),
+            ("access_panel", [*strings, picker, setup, DIRECT / "AccessPanel.swift"], []),
             ("connection", sources, []),
             ("panel", sources, []),
-            ("render", sources, [icon, temp, f"{VERSION} ({BUILD})"]),
+            ("render", sources, [f"{VERSION} ({BUILD})"]),
         ):
             exe = temp / test
             run(*common, *files, DIRECT / f"tests/{test}_case.swift", "-o", exe)
-            run(exe, *args)
+            if test in ("settings", "access_panel", "render"):
+                for language in LANGUAGES:
+                    output = temp / language / test
+                    output.mkdir(parents=True)
+                    run(exe, icon, output, *args, language)
+                    count = 16 if test == "access_panel" else 18
+                    need(len(list(output.glob("*.png"))) == count, "Missing or duplicate localized render")
+            else:
+                run(exe, *args)
             if test == "tray":
                 run(exe, "--pending-setup")
-                # The isolated second run uses this same test binary as the
+                # The isolated worker run uses this same test binary as the
                 # synthetic volume process. It cannot claim or open a device.
                 helper = temp / "Contents/Helpers/DiskBridgeVolume"
                 helper.parent.mkdir(parents=True)

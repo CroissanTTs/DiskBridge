@@ -9,7 +9,7 @@
 **v0.4.0 · 第 49 版** &nbsp; macOS 26.4 或更新版本 &nbsp; · &nbsp; 安装包 3.22 MiB &nbsp; · &nbsp; [MIT](LICENSE)
 
 > [!IMPORTANT]
-> 当前应用和安装说明使用简体中文。安装包没有 Developer ID 签名或 Apple 公证，本机 Gatekeeper 评估拒绝了该包。请核对来源并阅读 [Apple 安全说明](https://support.apple.com/zh-cn/102445)。**先独立备份重要文件**，建议用可恢复的副本试用。
+> 公开下载的第 49 版使用简体中文。[第 51 版开发构建](docs/roadmap.md#简体中文)已加入繁体中文和英文。安装包没有 Developer ID 签名或 Apple 公证，本机 Gatekeeper 评估拒绝了该包。请核对来源并阅读 [Apple 安全说明](https://support.apple.com/zh-cn/102445)。**先独立备份重要文件**，建议用可恢复的副本试用。
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/direct/ready-dark.png">

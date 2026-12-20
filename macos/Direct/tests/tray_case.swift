@@ -32,6 +32,20 @@ import ServiceManagement
         let suite = "DiskBridge.test.tray." + UUID().uuidString
         let prefs = UserDefaults(suiteName: suite)!
         defer { prefs.removePersistentDomain(forName: suite) }
+        AppLanguage.simplified.save(in: prefs)
+        func switchLanguage(_ language: AppLanguage, from window: NSWindow) {
+            func find(_ view: NSView) -> LanguagePicker? {
+                if let picker = view as? LanguagePicker { return picker }
+                for child in view.subviews {
+                    if let picker = find(child) { return picker }
+                }
+                return nil
+            }
+            let picker = find(window.contentView!)!
+            picker.selectItem(at: AppLanguage.allCases.firstIndex(of: language)!)
+            precondition(picker.sendAction(picker.action, to: picker.target))
+            precondition(AppLanguage.read(from: prefs) == language)
+        }
         let scope = AccessScope.whole
         if !unverified {
             prefs.set(true, forKey: scope.approvedKey)
@@ -65,7 +79,13 @@ import ServiceManagement
             precondition(toggle.sendAction(toggle.action, to: toggle.target))
             precondition(toggle.state == .off && !prefs.bool(forKey: scope.approvedKey))
             precondition(NSApp.windows.contains { $0.title == "Disk Bridge" && $0.isVisible })
-            print("PASS no automatic permission dialog at login, reopened settings still offer opt-in")
+            let setup = NSApp.windows.first { $0.title == "Disk Bridge" && $0.isVisible }!
+            switchLanguage(.english, from: setup)
+            precondition(window.title == "Disk Bridge Settings" && !prefs.bool(forKey: scope.approvedKey))
+            precondition(!prefs.bool(forKey: scope.key) && toggle.state == .off)
+            switchLanguage(.traditional, from: window)
+            precondition(setup.isVisible && !prefs.bool(forKey: scope.approvedKey))
+            print("PASS quiet login and live first-run language selection without granting access")
             return
         }
         guard !item.isVisible && item.behavior.contains(.removalAllowed) &&
@@ -103,6 +123,16 @@ import ServiceManagement
         let choices = menu.items.compactMap { $0.representedObject as? MenuAction }
         precondition(choices.contains(.quit) && choices.contains(.refresh))
         precondition(choices.contains { if case .eject(let group) = $0 { return group.first?.name == "Sample" }; return false })
+        for choice in [AppLanguage.english, .traditional, .system, .simplified] {
+            switchLanguage(choice, from: window)
+            precondition(window.title == choice(.settingsTitle))
+            precondition(menu.items.contains { $0.title == choice(.ejectAll) })
+            precondition(menu.items.contains { $0.title == choice(.refresh) })
+            precondition(menu.items.compactMap { $0.representedObject as? MenuAction } == choices)
+            precondition(!item.isVisible && prefs.bool(forKey: scope.approvedKey))
+            precondition(start.enabled && prefs.bool(forKey: scope.key))
+            if active { precondition(writable()) }
+        }
         flip("login")
         precondition(!start.enabled && !item.isVisible && prefs.bool(forKey: scope.key))
         flip("icon")
@@ -130,6 +160,12 @@ import ServiceManagement
             precondition(!writable() && !item.isVisible && prefs.bool(forKey: scope.key))
             let warningPanel = NSApp.windows.first { $0.title == "Disk Bridge 设置" && $0.isVisible }!
             let controls = warningPanel.contentView!.subviews
+            for choice in [AppLanguage.traditional, .english, .simplified] {
+                switchLanguage(choice, from: warningPanel)
+                precondition(controls.compactMap { $0 as? NSTextField }.contains {
+                    $0.stringValue == choice(Phrase.writeUnverified.naming("Sample"))
+                })
+            }
             let auto = controls.compactMap { $0 as? NSSwitch }.first { $0.identifier?.rawValue == "automatic" }!
             auto.state = .off
             precondition(auto.sendAction(auto.action, to: auto.target))
@@ -147,20 +183,21 @@ import ServiceManagement
             })
             restored.close()
             precondition(tray.applicationShouldTerminate(NSApp) == .terminateNow)
-            print("PASS simulated writer survived login-off, icon removal and panel close, then surfaced a late failure")
+            print("PASS simulated writer survived language changes, login-off, icon removal and panel close, then surfaced a late failure")
             return
         }
         flip("automatic")
         precondition(!prefs.bool(forKey: scope.key) && prefs.bool(forKey: scope.approvedKey))
         flip("automatic")
         precondition(!item.isVisible && prefs.bool(forKey: scope.key))
+        switchLanguage(.english, from: window)
         window.close()
         _ = tray.applicationShouldHandleReopen(NSApp, hasVisibleWindows: false)
-        let next = NSApp.windows.first { $0 !== window && $0.title == "Disk Bridge 设置" }
+        let next = NSApp.windows.first { $0 !== window && $0.title == "Disk Bridge Settings" }
         precondition(next != nil && !item.isVisible && !start.enabled)
         next?.close()
         precondition(tray.applicationShouldTerminate(NSApp) == .terminateNow)
-        print("PASS hidden login, reopen, status removal, independent switches and the same safe-eject menu")
+        print("PASS hidden login, reopen in English, independent switches, unchanged volume and eject actions")
     }
 
     @MainActor private static func eventually(_ message: String, _ predicate: () -> Bool) async throws {

@@ -15,8 +15,9 @@ import AppKit
         _ = NSApplication.shared
         NSApp.setActivationPolicy(.prohibited)
         let args = CommandLine.arguments
-        precondition(args.count == 3 || args.count == 4)
-        let version = args.count == 4 ? args[3] : "Disk Bridge"
+        precondition((3...5).contains(args.count))
+        let language = args.count == 5 ? AppLanguage(rawValue: args[4])! : .simplified
+        let version = args.count >= 4 ? args[3] : "Disk Bridge"
         let output = URL(fileURLWithPath: args[2], isDirectory: true)
         let logo = NSImage(contentsOfFile: args[1])!
         var ready = TrayVolume(child: Partition(whole:"disk5",device:"disk5s1",apfs:false),
@@ -29,7 +30,7 @@ import AppKit
             partitionBytes:240000000000)
         var readOnly = ready
         readOnly.readOnly=true
-        readOnly.directTip="请在完全磁盘访问权限中开启 DiskBridge Access"
+        readOnly.directTip = .allowAccess
         var progress = ProgressView(readOnly)
         for update in ["checking\t","acquiring\t","ready\t/Volumes/Data","verifying\t","verifiedGiB\t128"] {
             precondition(progress.apply(update))
@@ -42,7 +43,7 @@ import AppKit
         }
         precondition(access.begin(response))
         access.finish(.denied)
-        guard let denied = access.warning else { preconditionFailure("network hint") }
+        guard let denied = access.warning.map(language.callAsFunction) else { preconditionFailure("network hint") }
         let states:[(String,[TrayVolume])] = [("ready",[ready]), ("empty",[]), ("multiple",[ready,long]),
             ("stale",[ready]), ("privacy",[readOnly]), ("verifying",[busy]), ("scroll",Array(repeating:long,count:7)), ("trial",[ready]), ("network",[ready])]
         for style: NSAppearance.Name in [.aqua, .darkAqua] {
@@ -56,7 +57,7 @@ import AppKit
                 if name == "privacy" { actions.append(.privacy) }
                 if checking { actions=[] }
                 let state = QuickState(volumes:volumes, actions:actions, enabled:name != "empty",
-                                       checking:false, failed:name=="stale", message:name=="network" ? denied : "")
+                                       checking:false, failed:name=="stale", message:name=="network" ? denied : "", language:language)
                 let panel = QuickPanel(trial:name == "trial",icon:logo, version:version)
                 panel.present(state)
                 let frame = panel.view.bounds
@@ -74,8 +75,24 @@ import AppKit
                 try png.write(to:output.appendingPathComponent("\(name)-\(tone).png"))
                 var events=[QuickPanel.Event]()
                 var foundNetworkHint=false
+                var titles = [String]()
                 panel.send = { events.append($0) }
                 func visit(_ v:NSView) {
+                    if let field = v as? NSTextField {
+                        titles.append(field.stringValue)
+                        if field.lineBreakMode != .byTruncatingMiddle && field.cell?.usesSingleLineMode == true,
+                           field.intrinsicContentSize.width > field.frame.width + 1 {
+                            print("FAIL clipped label", name, field.stringValue, field.intrinsicContentSize.width, field.frame.width)
+                            exit(1)
+                        }
+                    }
+                    if let button = v as? NSButton, !button.title.isEmpty {
+                        titles.append(button.title)
+                        if button.intrinsicContentSize.width > button.frame.width + 1 {
+                            print("FAIL clipped button", name, button.title, button.intrinsicContentSize.width, button.frame.width)
+                            exit(1)
+                        }
+                    }
                     if let label=v as? NSTextField, label.stringValue==denied {
                         foundNetworkHint=true
                         precondition(label.bounds.height>20)
@@ -87,6 +104,17 @@ import AppKit
                     for sub in v.subviews { visit(sub) }
                 }
                 visit(panel.view)
+                guard titles.contains(language(.menu)) else {
+                    print("FAIL menu in wrong language", language, titles)
+                    exit(1)
+                }
+                if language == .english && name != "multiple" && name != "scroll" {
+                    if let unexpected = titles.first(where: { $0.range(of: #"\p{script=Han}"#, options: .regularExpression) != nil }) {
+                        print("FAIL untranslated text", name, unexpected, titles)
+                        exit(1)
+                    }
+                }
+                if name == "ready" { precondition(titles.contains(language(.readWrite))) }
                 precondition(foundNetworkHint == (name=="network"))
                 precondition(events.contains(.menu))
                 guard events.filter({ $0 == .command(.tools) }).count == (checking ? 0 : 1)
@@ -112,6 +140,6 @@ import AppKit
                 window.close()
             }
         }
-        print("PASS 18 light/dark native render cases and active, multi-volume, permission, quit and busy controls")
+        print("PASS \(language.rawValue) 18 light/dark native render cases and active, multi-volume, permission, quit and busy controls")
     }
 }

@@ -27,6 +27,7 @@ import ServiceManagement
 @MainActor final class Tray: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopoverDelegate {
     private let status: NSStatusItem
     private let preferences: UserDefaults
+    private var language: AppLanguage
     private let startup: Startup
     private let readVolumes: @Sendable () throws -> [TrayVolume]
     private let loginLaunch: () -> Bool
@@ -61,15 +62,15 @@ import ServiceManagement
     private var setupInProgress: Bool { accessPanel?.window.isVisible == true }
     private var entryAccess = EntryAccess()
     private var notice: String {
-        guard !workers.isEmpty, let warning = entryAccess.warning else { return last }
-        return last.isEmpty ? warning : last + "\n" + warning
+        [last, workers.isEmpty ? nil : entryAccess.warning].compactMap { $0 }.map(language.callAsFunction)
+            .joined(separator: "\n")
     }
-    private var last = ""
+    private var last: Phrase?
     private var ejecting: (group: [TrayVolume], managed: Set<Attachment>)?
     private var busy: Bool { quitting || ejecting != nil }
 
     private var key: String { scopePolicy.key }
-    private var scope: String { scopePolicy.explanation }
+    private var scope: Phrase { scopePolicy.explanation }
 
     init(item: NSStatusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength),
          preferences: UserDefaults = .standard, startup: Startup? = nil,
@@ -77,6 +78,7 @@ import ServiceManagement
          loginLaunch: @escaping () -> Bool = { Startup.loginEvent(NSAppleEventManager.shared().currentAppleEvent) }) {
         self.status = item
         self.preferences = preferences
+        self.language = AppLanguage.read(from: preferences)
         self.startup = startup ?? Startup(preferences: preferences)
         self.readVolumes = readVolumes
         self.loginLaunch = loginLaunch
@@ -172,7 +174,7 @@ import ServiceManagement
         guard workers[id] == nil, !workers.values.contains(where: {
             $0.view.original.child.device == volume.child.device
         }) else { return }
-        last = ""
+        last = nil
         problems[id] = nil
         let job = Job(volume)
         do { try job.process.run() }
@@ -215,12 +217,12 @@ import ServiceManagement
     private func update(_ job: Job) {
         if job.view.state == .ready { checkEntry(job) }
         if job.view.state == .busy || job.view.state == .stopped {
-            last = job.view.hint ?? ""
+            last = job.view.hint
             abortExit()
         }
         if job.view.state == .verifying && job.view.verifiedGiB > 0 {
             if workers.values.filter({ $0.view.state == .verifying }).count == 1 {
-                verifyMessage?.stringValue = job.view.status
+                verifyMessage?.stringValue = language(job.view.status)
             }
         } else if job.view.state == .verifying {
             Task { [weak self] in
@@ -238,10 +240,10 @@ import ServiceManagement
         let view = job.view
         let retry = exit != 0 && automatic && !busy && schedule.retryNativeBusy(view)
         if retry {
-            last = "系统正在使用该卷，稍后将再检查一次"
+            last = .systemBusy
         } else if exit != 0 || !view.terminal || view.state == .failed {
             problems[id] = view
-            last = view.hint ?? "挂载服务未正常退出，请核对硬盘状态"
+            last = view.hint ?? .serviceExit
             abortExit()
             if view.needsPrivacy && automatic {
                 access.revoke()
@@ -258,9 +260,9 @@ import ServiceManagement
             abortExit()
         } else if view.mayUnplug {
             physical.removeAll { $0.connection == id.whole }
-            last = view.original.name + " 已安全推出"
+            last = .diskEjected(view.original.name)
         } else if view.state == .disconnected {
-            last = "已完成核验，请检查其他分区后推出整盘"
+            last = .verifiedOther
         }
         warnIfHidden(view, workerFailed: exit != 0 || !view.terminal)
         if !workers.values.contains(where: { $0.view.state == .verifying }) {
@@ -281,7 +283,7 @@ import ServiceManagement
     }
     private func showVerification() {
         guard verifyPanel == nil else { return }
-        let panel = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 330, height: 88),
+        let panel = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 364, height: 94),
                             styleMask: [.titled, .nonactivatingPanel], backing: .buffered, defer: false)
         panel.title = "Disk Bridge"
         panel.isReleasedWhenClosed = false
@@ -289,8 +291,9 @@ import ServiceManagement
         let spinner = NSProgressIndicator(frame: NSRect(x: 20, y: 32, width: 24, height: 24))
         spinner.style = .spinning
         spinner.startAnimation(nil)
-        let message = NSTextField(labelWithString: "正在核验写入的文件，请勿拔盘")
-        message.frame = NSRect(x: 58, y: 32, width: 259, height: 20)
+        let message = NSTextField(wrappingLabelWithString: language(.verifying))
+        message.maximumNumberOfLines = 3
+        message.frame = NSRect(x: 58, y: 20, width: 286, height: 53)
         panel.contentView?.addSubview(message)
         panel.contentView?.addSubview(spinner)
         panel.center()
@@ -302,9 +305,9 @@ import ServiceManagement
         var rows = physical.filter { workers[Attachment($0)] == nil }
         for i in rows.indices {
             if let issue = problems[Attachment(rows[i])] {
-                rows[i].directTip = issue.hint ?? "挂载服务未正常退出"
+                rows[i].directTip = issue.hint ?? .mountStopped
             } else if rows[i].format == "NTFS" && rows[i].mounted && rows[i].mountedBy != "ntfs" {
-                rows[i].directTip = "已由其他驱动挂载，Disk Bridge 未接管"
+                rows[i].directTip = .managed
             }
         }
         rows += workers.values.map { $0.view.volume }
@@ -312,24 +315,23 @@ import ServiceManagement
     }
     private func rows() -> [MenuRow] {
         let display = QuickState.display(volumes, failed: failed)
-        let items = MenuModel.rows(display, module: nil, checking: checking, failed: failed, working: false)
+        let items = MenuModel.rows(display, module: nil, checking: checking, failed: failed, working: false, language: language)
         var result: [MenuRow] = []
         for var item in items {
-            if case .quit = item.action { item.title = "退出 Disk Bridge" }
             if case .tools = item.action {
-                item.title = "设置…"
+                item.title = language(.settings)
                 item.shortcut = ","
                 item.symbol = "gearshape"
             }
             if case .settings = item.action {
-                if !last.isEmpty { result.append(MenuRow(title: last)) }
-                if !workers.isEmpty, let warning = entryAccess.warning { result.append(MenuRow(title: warning)) }
-                result.append(MenuRow(title: "自动写入外接 NTFS", action: .automatic,
+                if let last { result.append(MenuRow(title: language(last))) }
+                if !workers.isEmpty, let warning = entryAccess.warning { result.append(MenuRow(title: language(warning))) }
+                result.append(MenuRow(title: language(.autoMenu), action: .automatic,
                                       symbol: automatic ? "checkmark.circle.fill" : "circle"))
                 if !access.complete {
-                    result.append(MenuRow(title: "继续设置磁盘权限…", action: .privacy, symbol: "lock.shield"))
+                    result.append(MenuRow(title: language(.continueSetup), action: .privacy, symbol: "lock.shield"))
                 }
-                result.append(MenuRow(title: "登录项与后台服务…", action: .background, symbol: "gearshape"))
+                result.append(MenuRow(title: language(.systemServices), action: .background, symbol: "gearshape"))
                 continue
             }
             if case let .eject(group) = item.action,
@@ -338,7 +340,7 @@ import ServiceManagement
         }
         for job in workers.values where job.view.state == .stopped {
             if !display.contains(where: { $0.connection == job.view.original.connection && $0.mounted }) {
-                result.insert(MenuRow(title: "尝试卸载已停止的卷…", action: .eject([job.view.volume]), symbol: "eject"), at: 1)
+                result.insert(MenuRow(title: language(.unmountStopped), action: .eject([job.view.volume]), symbol: "eject"), at: 1)
             }
         }
         for i in result.indices {
@@ -364,7 +366,7 @@ import ServiceManagement
 
     private func quickState(_ choices: [MenuRow]) -> QuickState {
         QuickState(volumes: volumes, actions: choices.compactMap(\.action), enabled: automatic,
-                   checking: checking, failed: failed, message: notice)
+                   checking: checking, failed: failed, message: notice, language: language)
     }
 
     private func showPanel() {
@@ -433,7 +435,7 @@ import ServiceManagement
             }
             menu.addItem(item)
         }
-        let note = workers.values.first(where: { $0.view.state == .verifying })?.view.status ?? notice
+        let note = verificationText ?? notice
         status.button?.toolTip = note.isEmpty ? "Disk Bridge" : "Disk Bridge · " + note
     }
     private func setAutomatic(_ requested: Bool) {
@@ -443,7 +445,7 @@ import ServiceManagement
         enabled = enable
         if enable { retry() }
         else {
-            last = workers.isEmpty ? "已暂停自动写入" : "正在切回只读，请勿拔盘"
+            last = workers.isEmpty ? .paused : .switching
             workers.values.forEach { $0.send(112) }
             render()
         }
@@ -453,14 +455,15 @@ import ServiceManagement
         entryAccess.retry()
         for job in workers.values { checkEntry(job) }
         problems.removeAll()
-        last = ""
+        last = nil
         refresh()
     }
     private func presentAccess() {
         guard !busy, !access.complete else { return }
         popup?.close()
         if accessPanel == nil {
-            let panel = AccessPanel(icon: NSApp.applicationIconImage, scope: scope)
+            let panel = AccessPanel(icon: NSApp.applicationIconImage, scope: scope, language: language)
+            panel.languages.onSelect = { [weak self] in self?.changeLanguage($0) }
             panel.onAction = { [weak self] in self?.accessAction($0) }
             accessPanel = panel
         }
@@ -490,7 +493,7 @@ import ServiceManagement
             checkedVolume = nil
             accessPanel?.hide()
             preferences.set(false, forKey: key)
-            last = "设置尚未完成，可从菜单继续验证磁盘权限"
+            last = .incomplete
             render()
         case .finish:
             guard !busy, let device = checkedVolume, let ticket = access.confirm() else { return }
@@ -536,16 +539,17 @@ import ServiceManagement
 
     private func warnIfHidden(_ view: ProgressView, workerFailed: Bool = false) {
         guard !presence.visible, let warning = view.backgroundWarning(workerFailed: workerFailed) else { return }
-        last = warning + " · " + String(view.original.name.prefix(24))
+        last = warning.naming(String(view.original.name.prefix(24)))
         // Surface the failure without stealing focus from the editor.
         showSettings(warning: last)
     }
 
-    private func showSettings(warning: String? = nil) {
+    private func showSettings(warning: Phrase? = nil) {
         if setupInProgress && warning == nil { accessPanel?.show(); return }
         popup?.close()
         if preferencesPanel == nil {
-            let panel = SettingsPanel(icon: NSApp.applicationIconImage, version: version)
+            let panel = SettingsPanel(icon: NSApp.applicationIconImage, version: version, language: language)
+            panel.languages.onSelect = { [weak self] in self?.changeLanguage($0) }
             // Use the same live menu and device identity checks even without
             // an NSStatusBarButton to anchor the menu.
             panel.devicesButton.menu = menu
@@ -564,16 +568,31 @@ import ServiceManagement
         else { preferencesPanel?.window.orderFrontRegardless() }
     }
 
+    private var verificationText: String? {
+        workers.values.first(where: { $0.view.state == .verifying }).map { language($0.view.status) }
+    }
+
+    private func changeLanguage(_ option: AppLanguage) {
+        guard language != option else { return }
+        language = option
+        option.save(in: preferences)
+        // Refresh existing views in place. Do not reopen a connection, start a
+        // permission check or lose the warning from a completed writer.
+        preferencesPanel?.setLanguage(option)
+        accessPanel?.setLanguage(option)
+        verifyMessage?.stringValue = verificationText ?? language(.verifying)
+        render()
+    }
+
     private func renderSettings() {
         guard let panel = preferencesPanel else { return }
-        let progress = workers.values.first(where: { $0.view.state == .verifying })?.view.status
         let message: String
-        if let progress { message = progress }
+        if let progress = verificationText { message = progress }
         else if !notice.isEmpty { message = notice }
-        else if failed { message = "未能更新设备列表，请刷新后再操作" }
-        else if checking { message = "正在检查硬盘…" }
-        else if volumes.isEmpty { message = "暂无外接硬盘" }
-        else { message = "已连接 \(volumes.count) 个外接卷" }
+        else if failed { message = language(.rescan) }
+        else if checking { message = language(.checkingDrives) }
+        else if volumes.isEmpty { message = language(.empty) }
+        else { message = language(.volumeCount(volumes.count)) }
         panel.update(login: startup.enabled, system: startup.system, visible: presence.visible,
                      automatic: automatic, authorized: access.complete, busy: busy, message: message)
     }
@@ -616,10 +635,10 @@ import ServiceManagement
     private func eject(_ group: [TrayVolume]) {
         guard !busy, let disk = group.first else { return }
         let box = NSAlert()
-        box.messageText = "安全推出硬盘？"
-        box.informativeText = "请先保存并关闭文件。将核验写入并推出 " + group.map(\.name).joined(separator: "、") + "。"
-        box.addButton(withTitle: "安全推出")
-        box.addButton(withTitle: "取消")
+        box.messageText = language(.ejectQuestion)
+        box.informativeText = language(.ejectExplanation(group.map(\.name)))
+        box.addButton(withTitle: language(.ejectAction))
+        box.addButton(withTitle: language(.cancel))
         NSApp.activate()
         guard box.runModal() == .alertFirstButtonReturn, !busy,
               group == volumes.filter({ $0.child.whole == disk.child.whole }) else { refresh(); return }
@@ -628,7 +647,7 @@ import ServiceManagement
         let keys = Set(jobs.map { Attachment($0.view.original) })
         if jobs.count == 1 && group.count == 1 {
             jobs[0].send(101)
-            last = "正在卸载，请保持连接"
+            last = .unmounting
         } else {
             ejecting = (group, keys)
             if jobs.isEmpty { finishEject(group, keys) }
@@ -652,8 +671,8 @@ import ServiceManagement
                     }
                     try Catalog.eject(expected)
                 }.value
-                last = "已安全推出"
-            } catch { last = "未推出，请关闭占用文件的应用再试" }
+                last = .ejected
+            } catch { last = .notEjected }
             ejecting = nil
             refresh()
             render()

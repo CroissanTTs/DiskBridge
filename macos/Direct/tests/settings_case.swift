@@ -8,8 +8,9 @@ import AppKit
         let args = CommandLine.arguments
         let icon = NSImage(contentsOfFile: args[1])!
         let out = URL(fileURLWithPath: args[2], isDirectory: true)
-        let version = args.count == 4 ? args[3] : "Disk Bridge"
-        let panel = SettingsPanel(icon: icon, version: version)
+        let version = args[3]
+        let language = AppLanguage(rawValue: args[4])!
+        let panel = SettingsPanel(icon: icon, version: version, language: language)
         let canvas = panel.window.contentView!
         var buttons = [NSButton](), toggles = [NSSwitch](), labels = [NSTextField]()
         func walk(_ v: NSView) {
@@ -19,6 +20,12 @@ import AppKit
             for c in v.subviews { walk(c) }
         }
         walk(canvas)
+        guard let languages = buttons.compactMap({ $0 as? NSPopUpButton }).first,
+              languages.numberOfItems == 4,
+              languages.itemTitles.suffix(3) == ["简体中文", "繁體中文", "English"] else {
+            print("FAIL settings must offer system default, Simplified Chinese, Traditional Chinese and English")
+            exit(1)
+        }
         guard toggles.count == 3 else {
             print("FAIL settings must expose independent login, visibility and write controls")
             exit(1)
@@ -39,8 +46,26 @@ import AppKit
                 let busy = mode == "verify"
                 let access = mode != "permission"
                 let login = mode != "disabled" && approval == .available, visible = mode != "hidden"
-                let message = busy ? "核验已读 64 GiB，请勿拔盘" : "已连接 2 个外接卷"
+                let message = language(busy ? .verified(64) : .volumeCount(2))
                 var actions = [SettingsPanel.Action]()
+                var selections = [AppLanguage]()
+                let menuItems = languages.itemArray
+                panel.languages.onSelect = { selections.append($0) }
+                for choice in AppLanguage.allCases {
+                    let index = AppLanguage.allCases.firstIndex(of: choice)!
+                    languages.selectItem(at: index)
+                    precondition(languages.sendAction(languages.action, to: languages.target))
+                    panel.setLanguage(choice)
+                    guard languages.selectedItem === menuItems[index],
+                          languages.itemTitles.first == choice(.systemLanguage),
+                          languages.accessibilityLabel() == choice(.interfaceLanguage) else {
+                        print("FAIL language change replaced the selected menu item or left its label stale")
+                        exit(1)
+                    }
+                    precondition(panel.window.title == choice(.settingsTitle))
+                }
+                precondition(selections == AppLanguage.allCases)
+                panel.setLanguage(language)
                 panel.onAction = { actions.append($0) }
                 panel.update(login: login, system: approval, visible: visible, automatic: access,
                              authorized: access, busy: busy, message: message)
@@ -50,12 +75,28 @@ import AppKit
                 precondition(toggles[2].isEnabled == !busy)
                 precondition(labels.contains { $0.stringValue == message })
                 if !visible { precondition(labels.contains { $0.stringValue.contains("Spotlight") }) }
-                if !access { precondition(labels.contains { $0.stringValue.contains("验证") }) }
-                if mode == "approval" { precondition(labels.contains { $0.stringValue.contains("系统设置") }) }
-                if mode == "missing" { precondition(labels.contains { $0.stringValue.contains("检查") }) }
+                if !access { precondition(labels.contains { $0.stringValue == language(.verifyHint) }) }
+                if mode == "approval" { precondition(labels.contains { $0.stringValue == language(.launchDenied) }) }
+                if mode == "missing" { precondition(labels.contains { $0.stringValue == language(.launchUnknown) }) }
                 for control in (toggles as [NSView]) + buttons + labels where !control.isHidden {
                     let area = canvas.convert(control.bounds, from: control)
                     precondition(canvas.bounds.insetBy(dx: -1, dy: -1).contains(area))
+                }
+                for field in labels {
+                    if field.intrinsicContentSize.width > field.bounds.width + 1 {
+                        print("FAIL clipped settings label", language.rawValue, field.stringValue, field.intrinsicContentSize.width, field.bounds.width)
+                        exit(1)
+                    }
+                }
+                for button in buttons where !(button is NSPopUpButton) && !button.title.isEmpty {
+                    if button.intrinsicContentSize.width > button.bounds.width + 1 {
+                        print("FAIL clipped settings button", language.rawValue, button.title, button.intrinsicContentSize.width, button.bounds.width)
+                        exit(1)
+                    }
+                }
+                if language == .english {
+                    let strings = labels.map { $0.stringValue } + buttons.map { $0.title }
+                    precondition(strings.allSatisfy { $0.range(of: #"\p{script=Han}"#, options: .regularExpression) == nil })
                 }
                 let rep = canvas.bitmapImageRepForCachingDisplay(in: canvas.bounds)!
                 canvas.cacheDisplay(in: canvas.bounds, to: rep)
@@ -65,7 +106,7 @@ import AppKit
                     toggle.state = toggle.state == .on ? .off : .on
                     precondition(toggle.sendAction(toggle.action, to: toggle.target))
                 }
-                for b in buttons where b.isEnabled { b.performClick(nil) }
+                for b in buttons where b.isEnabled && !(b is NSPopUpButton) { b.performClick(nil) }
                 precondition(actions.contains(.visibility(!visible)))
                 precondition(actions.contains(.login(!login)))
                 precondition(actions.contains(.automatic(!access)) == !busy)
@@ -74,12 +115,34 @@ import AppKit
                 precondition(actions.contains(.devices) == !busy)
                 precondition(actions.contains(.finder) == !busy)
             }
-            let alert = SettingsPanel(icon: icon, version: version)
+            let longNotice = [Phrase.lostConnection, .networkAccess].map(language.callAsFunction).joined(separator: "\n")
+            panel.update(login: true, system: .available, visible: false, automatic: true,
+                         authorized: true, busy: false, message: longNotice)
+            let notice = labels.first { $0.stringValue == longNotice }!
+            let measured = NSTextField(wrappingLabelWithString: longNotice)
+            measured.font = notice.font
+            measured.preferredMaxLayoutWidth = notice.bounds.width
+            let needed = measured.cell!.cellSize(forBounds: .init(x: 0, y: 0, width: notice.bounds.width, height: 300))
+            guard notice.frame.height >= needed.height && notice.frame.maxY < panel.devicesButton.frame.minY else {
+                print("FAIL long localized status clipped", language.rawValue, notice.frame.height, needed.height)
+                exit(1)
+            }
+            let rep = canvas.bitmapImageRepForCachingDisplay(in: canvas.bounds)!
+            canvas.cacheDisplay(in: canvas.bounds, to: rep)
+            try rep.representation(using: .png, properties: [:])!.write(
+                to: out.appendingPathComponent("settings-notice-\(tone).png"))
+            panel.update(login: true, system: .available, visible: false, automatic: true,
+                         authorized: true, busy: false, message: language(.empty))
+            precondition(canvas.frame.height == 492)
+            let alert = SettingsPanel(icon: icon, version: version, language: language)
             alert.window.appearance = style
-            let warning = "写入未通过核验，请保留原件和恢复日志 · Data"
-            alert.showWarning(warning)
+            let issue = Phrase.writeUnverified.naming("Data")
+            let warning = language(issue)
+            alert.showWarning(issue)
+            alert.setLanguage(.traditional)
+            alert.setLanguage(language)
             alert.update(login: true, system: .available, visible: false, automatic: true,
-                         authorized: true, busy: false, message: "已连接 2 个外接卷")
+                         authorized: true, busy: false, message: language(.volumeCount(2)))
             let view = alert.window.contentView!
             view.layoutSubtreeIfNeeded()
             let status = view.subviews.compactMap { $0 as? NSTextField }.first { $0.stringValue == warning }!
@@ -89,6 +152,6 @@ import AppKit
             try image.representation(using: .png, properties: [:])!.write(
                 to: out.appendingPathComponent("settings-warning-\(tone).png"))
         }
-        print("PASS 16 native settings states, login preference, independent controls and sticky hidden warnings")
+        print("PASS \(language.rawValue) 18 native settings states, login preference, independent controls and sticky hidden warnings")
     }
 }

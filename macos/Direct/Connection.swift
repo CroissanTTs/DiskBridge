@@ -59,8 +59,8 @@ struct EntryAccess {
     private enum Phase { case idle, pending, checked, denied }
     private var phase = Phase.idle
 
-    var warning: String? {
-        phase == .denied ? "请在「隐私与安全性 → 文件与文件夹」中检查 Disk Bridge 的网络宗卷权限，再刷新设备" : nil
+    var warning: Phrase? {
+        phase == .denied ? .networkAccess : nil
     }
     mutating func begin(_ view: ProgressView) -> Bool {
         guard phase == .idle, view.canOpen, view.endpoint != 0, Catalog.validMount(view.path) else { return false }
@@ -144,11 +144,11 @@ struct ProgressView: Sendable {
     var terminal: Bool { [.paused, .ejected, .failed, .released, .disconnected, .interrupted].contains(state) }
     // With no menu bar button, errors on an active writer need a visible
     // route. Normal read-only refusals and open documents stay quiet.
-    func backgroundWarning(workerFailed: Bool = false) -> String? {
+    func backgroundWarning(workerFailed: Bool = false) -> Phrase? {
         guard !path.isEmpty else { return nil }
         if state == .stopped || state == .interrupted { return hint }
         if state == .failed || workerFailed {
-            return "写入未通过核验，请保留原件和恢复日志"
+            return .writeUnverified
         }
         return nil
     }
@@ -156,38 +156,38 @@ struct ProgressView: Sendable {
     var needsPrivacy: Bool {
         state == .failed && (detail.hasPrefix("1 access:") || detail.hasPrefix("13 access:"))
     }
-    var status: String {
+    var status: Phrase {
         switch state {
-        case .starting, .checking: "正在检查 NTFS"
-        case .acquiring: "正在挂载"
-        case .recovering: "正在恢复上次写入"
-        case .ready, .busy: "可读写"
-        case .stopped: "写入已停止"
-        case .verifying: verifiedGiB == 0 ? "正在核验，请勿拔盘" : "核验已读 \(verifiedGiB) GiB，请勿拔盘"
-        case .interrupted: "挂载意外中断，已切回只读"
-        case .paused: "只读"
-        case .ejected: "已安全推出"
-        case .released: "已卸载"
-        case .detached, .disconnected: "已卸载，未推出整盘"
-        case .failed: "未启用写入"
+        case .starting, .checking: .checkNTFS
+        case .acquiring: .mounting
+        case .recovering: .recovering
+        case .ready, .busy: .readWrite
+        case .stopped: .writesStopped
+        case .verifying: verifiedGiB == 0 ? .verifying : .verified(verifiedGiB)
+        case .interrupted: .interrupted
+        case .paused: .readOnly
+        case .ejected: .ejected
+        case .released: .released
+        case .detached, .disconnected: .otherPartitions
+        case .failed: .noWrite
         }
     }
-    var hint: String? {
+    var hint: Phrase? {
         switch state {
-        case .interrupted: return "连接曾中断，保存可能不完整。请检查文件后再刷新"
-        case .busy: return "文件正被占用，关闭后可重试"
-        case .stopped: return "保存可能失败，请保留本机恢复日志"
-        case .disconnected, .detached: return "请检查同一硬盘上的其他分区"
+        case .interrupted: return .lostConnection
+        case .busy: return .filesBusy
+        case .stopped: return .saveFailed
+        case .disconnected, .detached: return .checkOther
         case .failed:
-            if needsPrivacy { return "请在完全磁盘访问权限中开启 DiskBridge Access" }
-            if detail.contains("access service") { return "请检查 Disk Bridge 后台服务是否已获准运行" }
-            if detail.contains("journal space") { return "本机恢复日志需至少 5 GiB 可用空间" }
-            if detail.contains("hibernation") { return "发现 Windows 休眠文件，保持只读" }
-            if detail.contains("system volume") { return "Windows 系统卷保持只读" }
-            if detail.contains("busy") { return "请关闭占用文件的应用并刷新" }
-            if detail.contains("driver") { return "卷已由其他驱动接管" }
-            if detail.contains("preflight") { return "NTFS 未通过写入检查，保持只读" }
-            return "请保留本机日志并核对硬盘状态"
+            if needsPrivacy { return .allowAccess }
+            if detail.contains("access service") { return .checkService }
+            if detail.contains("journal space") { return .needSpace }
+            if detail.contains("hibernation") { return .windowsSleeping }
+            if detail.contains("system volume") { return .windowsSystem }
+            if detail.contains("busy") { return .closeApps }
+            if detail.contains("driver") { return .otherOwner }
+            if detail.contains("preflight") { return .ntfsRefused }
+            return .checkDisk
         default: return nil
         }
     }

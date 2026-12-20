@@ -33,7 +33,9 @@ BUNDLE = "app.diskbridge.direct"
 WORKER_ID = BUNDLE + ".volume"
 PKG = BUNDLE + ".install"
 VERSION = "0.4.0"
-BUILD = 50
+BUILD = 51
+LANGUAGES = ("en", "zh-Hans", "zh-Hant")
+RESOURCES = HERE / "Resources"
 MIN_OS = "26.4"
 ARCH = platform.machine()
 
@@ -63,7 +65,35 @@ def sign(path, target):
     return account(path, target)
 
 
+def read_strings(path):
+    return plistlib.loads(run("/usr/bin/plutil", "-convert", "binary1", "-o", "-", path, capture=True))
+
+
+def privacy_text(language):
+    values = read_strings(RESOURCES / (language + ".lproj") / "InfoPlist.strings")
+    need(set(values) == {"NSRemovableVolumesUsageDescription", "NSNetworkVolumesUsageDescription"}
+         and all(isinstance(text, str) and text.strip() for text in values.values()),
+         "Incomplete or unexpected privacy descriptions")
+    return values
+
+
+def privacy_paths(menu=MENU):
+    return {app / "Contents/Resources" / (lang + ".lproj") / "InfoPlist.strings"
+            for app in (menu, ACCESS) for lang in LANGUAGES}
+
+
+def write_localized_info(contents, info, prompts):
+    # Foundation discovers languages from the .lproj folders. Repeating them
+    # in CFBundleLocalizations makes every language appear twice in Bundle.
+    metadata(contents / "Info.plist", {**info, "CFBundleDevelopmentRegion": "en", **prompts["en"]})
+    for language, descriptions in prompts.items():
+        path = contents / "Resources" / (language + ".lproj") / "InfoPlist.strings"
+        path.parent.mkdir(parents=True)
+        path.write_bytes(plistlib.dumps(descriptions, fmt=plistlib.FMT_BINARY))
+
+
 def build(root, work, trial):
+    prompts = {language: privacy_text(language) for language in LANGUAGES}
     for app, binary, identifier, title, kind in (
         (MENU, MENU_BINARY.name, BUNDLE, "Disk Bridge", "LSUIElement"),
         (ACCESS, "DiskBridgeAccess", SERVICE, "DiskBridge Access", "LSBackgroundOnly"),
@@ -83,14 +113,12 @@ def build(root, work, trial):
             "CFBundleIconFile": "DiskBridge.icns",
             "LSMinimumSystemVersion": MIN_OS,
             "NSHighResolutionCapable": True,
-            "NSRemovableVolumesUsageDescription": "识别外接 NTFS 数据分区，并在检查通过后读写。",
-            "NSNetworkVolumesUsageDescription": "核对本机的访达挂载入口并安全卸载。此入口使用本机通信，不连接远程服务器。",
             kind: True,
         }
         info["DiskBridgePrivateTrial"] = bool(trial)
         if app == MENU:
             info["LSMultipleInstancesProhibited"] = True
-        metadata(path / "Info.plist", info)
+        write_localized_info(path, info, prompts)
         shutil.copyfile(ROOT / "LICENSE", path / "Resources/LICENSE.txt")
     icon = root / MENU / "Contents/Resources/DiskBridge.icns"
     make_icon(work, icon)
@@ -121,7 +149,8 @@ def build(root, work, trial):
         "-module-name", "DiskBridgeMenu", "-target", ARCH + "-apple-macosx" + MIN_OS, "-D", "DISKBRIDGE_DIRECT", *swift,
         ROOT / "macos/Common/Access.swift", ROOT / "macos/HostShared/Selection.swift",
         ROOT / "macos/HostShared/EventsNotice.swift",
-        *(ROOT / "macos/Menu" / (n + ".swift") for n in ("Inventory", "MenuModel", "StatusIcon", "Application")),
+        *(ROOT / "macos/Menu" / (n + ".swift") for n in ("Language", "Inventory", "MenuModel", "StatusIcon", "Application")),
+        HERE / "Strings.swift", HERE / "LanguagePicker.swift",
         HERE / "Connection.swift", HERE / "QuickState.swift", HERE / "QuickPanel.swift",
         HERE / "AccessSetup.swift", HERE / "AccessPanel.swift",
         HERE / "Startup.swift", HERE / "MenuPresence.swift", HERE / "SettingsPanel.swift",
@@ -151,7 +180,10 @@ def manifest(root, menu=MENU, *, predecessor=False):
         need(not p.stat().st_mode & 0o6022, "Untrusted permissions")
         result[rel] = hashlib.sha256(p.read_bytes()).hexdigest()
     need(DAEMON in result and (predecessor or AGENT not in result), "Wrong service layout")
-    need(len(result) == 12 + int(AGENT in result), f"Unexpected file count {len(result)}")
+    expected = privacy_paths(menu)
+    localized = result.keys() & expected
+    need(localized == expected or (predecessor and not localized), "Incomplete localization set")
+    need(len(result) == 12 + int(AGENT in result) + len(localized), f"Unexpected file count {len(result)}")
     return result
 
 
@@ -234,6 +266,16 @@ def current_path(path):
     return path
 
 
+def compatible_paths(old, current, build):
+    # Builds 49 and earlier also installed a LaunchAgent. The only other
+    # change in 51 is the complete set of privacy strings in both bundles.
+    before = {current_path(p) for p in old if p != AGENT}
+    after = set(current)
+    additions = privacy_paths()
+    required = additions if build >= 51 else set()
+    return before & additions == required and before | additions == after
+
+
 def upgrade(files, version):
     legacy = any(LEGACY_MENU in path.parents for path in files)
     checks, _, dirs = owned_files(files, LEGACY_MENU if legacy else MENU)
@@ -307,6 +349,54 @@ def removal(root, files):
     script.chmod(0o755)
     run("/bin/sh", "-n", script)
 
+def installer_resources(directory, installing):
+    # Do not let removal instructions or unrelated files leak into an installer.
+    mapping = {"welcome.html": "welcome.html" if installing else "remove.html",
+               "conclusion.html": "conclusion.html" if installing else "removed.html"}
+    if not installing:
+        mapping["Localizable.strings"] = "Localizable.strings"
+    for language in LANGUAGES:
+        folder = language + ".lproj"
+        dest = directory / folder
+        dest.mkdir(parents=True)
+        for target, source in mapping.items():
+            original = RESOURCES / folder / source
+            need(original.is_file() and not original.is_symlink(), "Missing installer localization")
+            if source.endswith(".html"):
+                page = original.read_text()
+                need(f'lang="{language}"' in page and "DiskBridge Access" in page and
+                     "<script" not in page.lower(), "Unexpected installer page")
+            shutil.copyfile(original, dest / target)
+
+
+def build_component(receipt, arguments, *, payload):
+    # pkgbuild's --ownership applies to installed files only. Its outer
+    # archive also records the build account, which productbuild retains.
+    # Use distribution metadata on our own unsigned intermediate only.
+    with tempfile.TemporaryDirectory(dir=receipt.parent) as folder:
+        original = Path(folder) / "component.pkg"
+        run("pkgbuild", *arguments, original)
+        entries = Path(folder) / "entries"
+        entries.mkdir()
+        run("/usr/bin/xar", "-xf", original, "-C", entries)
+        expected = {"PackageInfo", "Scripts"}
+        if payload:
+            expected.update({"Bom", "Payload"})
+        need({p.name for p in entries.iterdir()} == expected and
+             all(p.is_file() and not p.is_symlink() for p in entries.iterdir()),
+             "Unexpected component files")
+        subprocess.run(["/usr/bin/xar", "-cf", receipt.absolute(), "--distribution",
+                        "--toc-cksum=sha256", "--file-cksum=sha256", "--no-compress=^Payload$",
+                        "--no-compress=^Scripts$", *sorted(expected)], cwd=entries, check=True)
+
+
+def check_distribution_metadata(output):
+    toc = ET.fromstring(run("/usr/bin/xar", "--dump-toc=/dev/stdout", "-f", output, capture=True))
+    need(toc.find("toc/file") is not None and toc.find(".//ea") is None, "Unexpected archive metadata")
+    for field, allowed in (("user", "root"), ("uid", "0"), ("group", "wheel"), ("gid", "0")):
+        need(all(item.text == allowed for item in toc.iter(field)), "Local account in installer metadata")
+
+
 def package(stage, scripts, output, identifier, root=None):
     receipt = stage / (identifier + ".pkg")
     if root:
@@ -322,8 +412,9 @@ def package(stage, scripts, output, identifier, root=None):
         flags = ["--root", root, "--component-plist", plist, "--ownership", "recommended"]
     else:
         flags = ["--nopayload"]
-    run("pkgbuild", *flags, "--scripts", scripts, "--identifier", identifier,
-        "--version", VERSION + "." + str(BUILD), "--install-location", "/", receipt)
+    build_component(receipt, [*flags, "--scripts", scripts, "--identifier", identifier,
+                              "--version", VERSION + "." + str(BUILD), "--install-location", "/"],
+                    payload=root is not None)
     spec = stage / (identifier + ".xml")
     run("productbuild", "--synthesize", "--package", receipt, spec)
     xml = ET.parse(spec)
@@ -334,20 +425,23 @@ def package(stage, scripts, output, identifier, root=None):
                                              "enable_localSystem": "true"})
     version = ET.SubElement(ET.SubElement(xml.getroot(), "volume-check"), "allowed-os-versions")
     ET.SubElement(version, "os-version", {"min": MIN_OS})
-    ET.SubElement(xml.getroot(), "title").text = "Disk Bridge" if root else "移除 Disk Bridge"
-    pages = ("welcome", "conclusion") if root else ()
-    resources = HERE / "installer"
-    for page in pages:
+    ET.SubElement(xml.getroot(), "title").text = "Disk Bridge" if root else "Remove Disk Bridge"
+    resources = stage / (identifier + ".resources")
+    installer_resources(resources, root is not None)
+    for page in ("welcome", "conclusion"):
         ET.SubElement(xml.getroot(), page, {"file": page + ".html", "mime-type": "text/html"})
     xml.write(spec, encoding="utf-8", xml_declaration=True)
-    resource_flags = ["--resources", resources] if pages else []
-    run("productbuild", "--distribution", spec, "--package-path", stage, *resource_flags, output)
+    run("productbuild", "--distribution", spec, "--package-path", stage, "--resources", resources, output)
     extract = stage / (identifier + ".expanded")
+    check_distribution_metadata(output)
     run("/usr/sbin/pkgutil", "--expand-full", output, extract)
-    for page in pages:
-        name = page + ".html"
-        need((extract / "Resources" / name).read_bytes() == (resources / name).read_bytes(),
-             "Missing or modified permissions instructions")
+    extracted = extract / "Resources"
+    expected_files = {p.relative_to(resources) for p in resources.rglob("*") if p.is_file()}
+    need(expected_files == {p.relative_to(extracted) for p in extracted.rglob("*") if p.is_file()},
+         "Missing or extra installer resources")
+    for name in expected_files:
+        need((extracted / name).read_bytes() == (resources / name).read_bytes(),
+             "Modified installer resource")
     part = extract / receipt.name
     for script in scripts.iterdir():
         need((part / "Scripts" / script.name).read_bytes() == script.read_bytes(), "Script changed")
@@ -387,7 +481,7 @@ def main():
         update = None
         if args.upgrade_from:
             old, version = previous(stage, args.upgrade_from, trial is not None, args.migrate_trial)
-            need({current_path(p) for p in old if p != AGENT} == files.keys(), "Unexpected predecessor paths")
+            need(compatible_paths(old, files, int(version.split(".")[-1])), "Unexpected predecessor paths")
             update = upgrade(old, version)
         installer, uninstaller = stage / (name + ".pkg"), stage / (name + "-Remove.pkg")
         scripts = stage / "install"
@@ -406,7 +500,12 @@ def main():
         need(manifest(payload) == files, "Installer differs from signed payload")
         menu_info = plistlib.loads((payload / MENU / "Contents/Info.plist").read_bytes())
         access_info = plistlib.loads((payload / ACCESS / "Contents/Info.plist").read_bytes())
-        for info in (menu_info, access_info):
+        for bundle, info in ((MENU, menu_info), (ACCESS, access_info)):
+            need(info.get("CFBundleDevelopmentRegion") == "en" and "CFBundleLocalizations" not in info,
+                 "Expected one language per localization folder")
+            for lang in LANGUAGES:
+                item = payload / bundle / "Contents/Resources" / (lang + ".lproj") / "InfoPlist.strings"
+                need(plistlib.loads(item.read_bytes()) == privacy_text(lang), "Modified privacy description")
             need(info["DiskBridgePrivateTrial"] is bool(trial) and info["CFBundleVersion"] == str(BUILD)
                  and info["CFBundleShortVersionString"] == VERSION, "Incorrect build version or scope")
         need(menu_info["CFBundleDisplayName"] == menu_info["CFBundleName"] == MENU_BINARY.name

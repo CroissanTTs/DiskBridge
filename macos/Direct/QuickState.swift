@@ -13,6 +13,7 @@ struct QuickState: Equatable {
     }
     let entries: [Entry]
     let automatic, checking, failed: Bool
+    let language: AppLanguage
     let message: String
     private let actions: [MenuAction]
 
@@ -30,21 +31,22 @@ struct QuickState: Equatable {
         return volumes.map { item in
             guard item.mounted else { return item }
             var stale = item
-            stale.directMode = "待刷新"
+            stale.directMode = .stale
             stale.blocked = true
             return stale
         }
     }
 
     init(volumes: [TrayVolume], actions: [MenuAction], enabled: Bool, checking: Bool,
-         failed: Bool, message: String) {
+         failed: Bool, message: String, language: AppLanguage = .simplified) {
+        self.language = language
         let actions = actions.filter { Self.allowed($0, failed: failed) }
         self.actions = actions
         automatic = enabled
         self.checking = checking
         self.failed = failed
         if failed && !volumes.isEmpty {
-            self.message = ["未能更新设备列表，请刷新后再操作", message].filter { !$0.isEmpty }.joined(separator: "\n")
+            self.message = [language(.rescan), message].filter { !$0.isEmpty }.joined(separator: "\n")
         } else { self.message = message }
         let volumes = Self.display(volumes, failed: failed)
         let disks = Dictionary(grouping: volumes, by: \.child.whole)
@@ -68,10 +70,10 @@ struct QuickState: Equatable {
                     fields.append(String(format: "%.0f MB", Double(n) / 1e6))
                 }
             }
-            return Entry(name: v.name, subtitle: fields.joined(separator: " · "), status: v.mode,
-                         tip: v.tip, open: v.mounted && actions.contains(open) ? open : nil, eject: eject,
+            return Entry(name: v.name, subtitle: fields.joined(separator: " · "), status: language(v.modeText),
+                         tip: v.tipText.map(language.callAsFunction), open: v.mounted && actions.contains(open) ? open : nil, eject: eject,
                          multiple: all.count > 1, readable: v.mounted && !failed,
-                         writable: v.mounted && !v.readOnly && !v.blocked && v.tip == nil)
+                         writable: v.mounted && !v.readOnly && !v.blocked && v.tipText == nil)
         }
     }
 

@@ -95,7 +95,7 @@ def build(callback_tests=False):
     shared=sorted((ROOT / "macos/HostShared").glob("*.swift"))
     run(*options,*common,*shared,*sorted((ROOT/"macos/Menu").glob("*.swift")),"-o",OUT/"DiskBridge")
     if callback_tests:
-        run(*options,*common,*shared,*[ROOT/"macos/Menu"/(component+".swift") for component in ("Inventory","Companion","MenuModel")],
+        run(*options,*common,*shared,*[ROOT/"macos/Menu"/(component+".swift") for component in ("Language","Inventory","Companion","MenuModel")],
             *sorted((ROOT/"macos/MenuTests").glob("*.swift")),"-o",OUT/"MenuCase")
         run(OUT/"MenuCase")
         run(*options, "-I", ROOT/"native/public", *common,

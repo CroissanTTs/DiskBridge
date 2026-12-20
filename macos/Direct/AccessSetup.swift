@@ -23,12 +23,12 @@ enum AccessScope {
     var approvedKey: String { key + ".authorized" }
     func approved(in read: (String) -> Bool) -> Bool { read(approvedKey) }
 
-    var explanation: String {
+    var explanation: Phrase {
         switch self {
         #if DISKBRIDGE_DIRECT_TRIAL || DISKBRIDGE_SETUP_TESTS
-        case .trial: "实测版只显示测试盘上的临时 Bench 文件夹。原盘其他文件不会出现在此入口。"
+        case .trial: .trialScope
         #endif
-        case .whole: "启用后，所有通过检查的外接 NTFS 数据卷均可在访达整卷读写，无需逐盘选择。"
+        case .whole: .allVolumes
         }
     }
 }

@@ -6,7 +6,7 @@ private final class SettingsSurface: NSView {
     override func draw(_ dirtyRect: NSRect) {
         NSColor.windowBackgroundColor.setFill()
         bounds.fill()
-        let card = NSBezierPath(roundedRect: NSRect(x: 20, y: 102, width: bounds.width - 40, height: 204),
+        let card = NSBezierPath(roundedRect: NSRect(x: 20, y: 102, width: bounds.width - 40, height: 272),
                                 xRadius: 14, yRadius: 14)
         let dark = effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
         NSColor.white.withAlphaComponent(dark ? 0.07 : 0.74).setFill()
@@ -14,7 +14,7 @@ private final class SettingsSurface: NSView {
         NSColor.labelColor.withAlphaComponent(0.07).setStroke()
         card.stroke()
         NSColor.separatorColor.setFill()
-        for y in [170, 238] {
+        for y in [170, 238, 306] {
             NSRect(x: 66, y: CGFloat(y), width: bounds.width - 101, height: 0.5).fill()
         }
     }
@@ -31,23 +31,33 @@ private final class SettingsSurface: NSView {
     var onAction: ((Action) -> Void)?
     var onFocus: (() -> Void)?
     var onClose: (() -> Void)?
-    private let surface = SettingsSurface(frame: NSRect(x: 0, y: 0, width: 462, height: 407))
+    private let surface = SettingsSurface(frame: NSRect(x: 0, y: 0, width: 478, height: 492))
     private let loginSwitch = NSSwitch()
     private let iconSwitch = NSSwitch()
     private let writeSwitch = NSSwitch()
     private let loginHint = NSTextField(labelWithString: "")
     private let iconHint = NSTextField(labelWithString: "")
     private let writeHint = NSTextField(labelWithString: "")
-    private let status = NSTextField(labelWithString: "")
-    private let warningIcon = NSImageView(frame: .init(x: 24, y: 321, width: 18, height: 18))
+    private let status = NSTextField(wrappingLabelWithString: "")
+    private var warning: Phrase?
+    private var language: AppLanguage
+    private let version: String
+    private let versionLabel = NSTextField(labelWithString: "")
+    private let help = NSButton()
+    private let loginItems = NSButton()
+    private let titles = (0..<4).map { _ in NSTextField(labelWithString: "") }
+    private let languageHint = NSTextField(labelWithString: "")
+    let languages = LanguagePicker()
+    private let warningIcon = NSImageView(frame: .init(x: 24, y: 389, width: 18, height: 18))
     private let finderButton = NSButton()
     let devicesButton = NSButton()
 
-    init(icon: NSImage?, version: String) {
+    init(icon: NSImage?, version: String, language: AppLanguage) {
+        self.version = version
+        self.language = language
         window = NSWindow(contentRect: surface.bounds, styleMask: [.titled, .closable, .fullSizeContentView],
                           backing: .buffered, defer: false)
         super.init()
-        window.title = "Disk Bridge 设置"
         window.titleVisibility = .hidden
         window.titlebarAppearsTransparent = true
         window.isMovableByWindowBackground = true
@@ -63,41 +73,64 @@ private final class SettingsSurface: NSView {
         surface.addSubview(logo)
         label(NSTextField(labelWithString: "Disk Bridge"), .init(x: 84, y: 37, width: 300, height: 25),
               font: .systemFont(ofSize: 20, weight: .semibold), color: .labelColor)
-        label(NSTextField(labelWithString: "设置   ·   \(version)"), .init(x: 84, y: 65, width: 320, height: 18))
-        let help = NSButton(title: "", target: self, action: #selector(showHelp))
+        label(versionLabel, .init(x: 84, y: 65, width: 320, height: 18))
         help.bezelStyle = .helpButton
-        help.frame = NSRect(x: 408, y: 46, width: 28, height: 28)
-        help.toolTip = "使用说明、磁盘权限和安全推出"
-        help.setAccessibilityLabel("Disk Bridge 使用说明")
+        help.frame = NSRect(x: 424, y: 46, width: 28, height: 28)
+        help.target = self
+        help.action = #selector(showHelp)
         surface.addSubview(help)
 
-        row(0, title: "登录时自动启动", symbol: "power", hint: loginHint,
-            toggle: loginSwitch, id: "login")
-        row(1, title: "显示菜单栏图标", symbol: "menubar.rectangle", hint: iconHint,
-            toggle: iconSwitch, id: "icon")
-        row(2, title: "NTFS 自动写入", symbol: "externaldrive", hint: writeHint,
-            toggle: writeSwitch, id: "automatic")
-        label(status, .init(x: 24, y: 321, width: 414, height: 20), font: .systemFont(ofSize: 12))
-        warningIcon.image = NSImage(systemSymbolName: "exclamationmark.triangle.fill", accessibilityDescription: "写入警告")
+        row(0, symbol: "power", hint: loginHint, toggle: loginSwitch, id: "login")
+        row(1, symbol: "menubar.rectangle", hint: iconHint, toggle: iconSwitch, id: "icon")
+        row(2, symbol: "externaldrive", hint: writeHint, toggle: writeSwitch, id: "automatic")
+        row(3, symbol: "globe", hint: languageHint)
+        languages.frame = NSRect(x: 288, y: 325, width: 156, height: 30)
+        surface.addSubview(languages)
+        label(status, .init(x: 24, y: 389, width: 430, height: 38), font: .systemFont(ofSize: 12))
+        status.maximumNumberOfLines = 0
+        status.lineBreakMode = .byWordWrapping
         warningIcon.contentTintColor = .systemOrange
         warningIcon.isHidden = true
         surface.addSubview(warningIcon)
-        let loginItems = NSButton(title: "系统登录项…", target: self, action: #selector(openSystem))
+        loginItems.target = self
+        loginItems.action = #selector(openSystem)
         loginItems.isBordered = false
         loginItems.contentTintColor = .linkColor
         loginItems.alignment = .left
         loginItems.font = .systemFont(ofSize: 12)
-        loginItems.frame = NSRect(x: 24, y: 356, width: 119, height: 29)
+        loginItems.frame = NSRect(x: 24, y: 441, width: 160, height: 29)
         surface.addSubview(loginItems)
 
-        button(finderButton, title: "打开访达", x: 222, action: #selector(openFinder))
-        button(devicesButton, title: "硬盘菜单", x: 336, action: #selector(showDrives))
+        button(finderButton, x: 197, action: #selector(openFinder))
+        button(devicesButton, x: 330, action: #selector(showDrives))
         devicesButton.image = NSImage(systemSymbolName: "chevron.down", accessibilityDescription: nil)?
             .withSymbolConfiguration(.init(pointSize: 10, weight: .medium))
         devicesButton.imagePosition = .imageTrailing
-        devicesButton.setAccessibilityLabel("硬盘菜单，可打开卷或安全推出")
-        devicesButton.toolTip = "查看硬盘、打开卷、安全推出或退出 Disk Bridge"
+        setLanguage(language)
         window.center()
+    }
+
+    func setLanguage(_ choice: AppLanguage) {
+        language = choice
+        languages.display(choice)
+        window.title = language(.settingsTitle)
+        versionLabel.stringValue = language(.settingsLabel) + "   ·   " + version
+        help.toolTip = language(.helpTip)
+        help.setAccessibilityLabel(language(.helpLabel))
+        let names: [Phrase] = [.launch, .showIcon, .automatic, .interfaceLanguage]
+        for (field, name) in zip(titles, names) { field.stringValue = language(name) }
+        for (toggle, field) in zip([loginSwitch, iconSwitch, writeSwitch], titles) {
+            toggle.setAccessibilityLabel(field.stringValue)
+        }
+        languageHint.stringValue = language(.languageHint)
+        loginItems.title = language(.systemLogin)
+        finderButton.title = language(.openFinder)
+        devicesButton.title = language(.driveMenu)
+        devicesButton.setAccessibilityLabel(language(.driveLabel))
+        devicesButton.toolTip = language(.driveTip)
+        warningIcon.image = NSImage(systemSymbolName: "exclamationmark.triangle.fill",
+                                    accessibilityDescription: language(.writeWarning))
+        if let warning { showWarning(warning) }
     }
 
     private func label(_ field: NSTextField, _ rect: NSRect, font: NSFont = .systemFont(ofSize: 12),
@@ -109,17 +142,16 @@ private final class SettingsSurface: NSView {
         surface.addSubview(field)
     }
 
-    private func button(_ button: NSButton, title: String, x: CGFloat, action: Selector) {
-        button.title = title
+    private func button(_ button: NSButton, x: CGFloat, action: Selector) {
         button.bezelStyle = .rounded
-        button.frame = .init(x: x, y: 353, width: 108, height: 34)
+        button.frame = .init(x: x, y: 438, width: 126, height: 34)
         button.target = self
         button.action = action
         surface.addSubview(button)
     }
 
-    private func row(_ index: Int, title: String, symbol: String, hint: NSTextField,
-                     toggle: NSSwitch, id: String) {
+    private func row(_ index: Int, symbol: String, hint: NSTextField,
+                     toggle: NSSwitch? = nil, id: String = "") {
         let y = 102 + CGFloat(index) * 68
         let glyph = NSImageView(frame: .init(x: 33, y: y + 22, width: 22, height: 22))
         glyph.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)?
@@ -127,27 +159,49 @@ private final class SettingsSurface: NSView {
         glyph.contentTintColor = .controlAccentColor
         glyph.setAccessibilityElement(false)
         surface.addSubview(glyph)
-        label(NSTextField(labelWithString: title), .init(x: 66, y: y + 12, width: 300, height: 21),
+        let width: CGFloat = toggle == nil ? 214 : 322
+        label(titles[index], .init(x: 66, y: y + 12, width: width, height: 21),
               font: .systemFont(ofSize: 14, weight: .medium), color: .labelColor)
-        label(hint, .init(x: 66, y: y + 36, width: 312, height: 19))
+        label(hint, .init(x: 66, y: y + 36, width: width, height: 19))
+        guard let toggle else { return }
         toggle.identifier = .init(id)
-        toggle.setAccessibilityLabel(title)
         toggle.target = self
         toggle.action = #selector(toggleChanged(_:))
         toggle.sizeToFit()
-        toggle.setFrameOrigin(.init(x: 423 - toggle.frame.width, y: y + 34 - floor(toggle.frame.height / 2)))
+        toggle.setFrameOrigin(.init(x: 439 - toggle.frame.width, y: y + 34 - floor(toggle.frame.height / 2)))
         surface.addSubview(toggle)
     }
 
     /// Keep an error visible for this window's lifetime, even if another
     /// volume changes or the user pauses automatic writes.
-    func showWarning(_ message: String) {
+    func showWarning(_ phrase: Phrase) {
+        warning = phrase
+        let message = language(phrase)
         warningIcon.isHidden = false
-        status.frame = .init(x: 49, y: 321, width: 389, height: 20)
+        status.frame = .init(x: 49, y: 389, width: 405, height: 38)
         status.font = .systemFont(ofSize: 12, weight: .medium)
         status.textColor = .labelColor
+        setMessage(message)
+    }
+
+    /// A disk warning and a permission hint can arrive together. Preserve
+    /// the top edge so the switches stay put while the message wraps.
+    private func setMessage(_ message: String) {
         status.stringValue = message
         status.toolTip = message
+        let width = status.frame.width
+        let box = NSRect(x: 0, y: 0, width: width, height: 300)
+        let required = ceil(status.cell?.cellSize(forBounds: box).height ?? 0) + 2
+        let extra = max(0, required - 38)
+        status.setFrameSize(.init(width: width, height: 38 + extra))
+        let height = 492 + extra
+        guard window.frame.height != height else { return }
+        let old = window.frame
+        window.setFrame(.init(x: old.minX, y: old.maxY - height, width: old.width, height: height),
+                        display: window.isVisible)
+        for button in [finderButton, devicesButton, loginItems] {
+            button.setFrameOrigin(.init(x: button.frame.minX, y: (button === loginItems ? 441 : 438) + extra))
+        }
     }
 
     func update(login: Bool, system: Startup.SystemState, visible: Bool, automatic: Bool,
@@ -157,20 +211,20 @@ private final class SettingsSurface: NSView {
         writeSwitch.state = automatic ? .on : .off
         switch system {
         case .available:
-            loginHint.stringValue = login ? "登录 Mac 后在后台运行。" : "下次登录后，需手动打开 Disk Bridge。"
+            loginHint.stringValue = login ? language(.launchEnabled) : language(.launchDisabled)
         case .needsApproval:
-            loginHint.stringValue = "系统已停用登录项，请在系统设置中允许。"
+            loginHint.stringValue = language(.launchDenied)
         case .unavailable:
-            loginHint.stringValue = "无法确认启动状态，请检查系统登录项。"
+            loginHint.stringValue = language(.launchUnknown)
         }
         loginHint.textColor = system == .available ? .secondaryLabelColor : .labelColor
-        iconHint.stringValue = visible ? "按住 ⌘ 把图标拖出菜单栏，应用仍会运行。" :
-            "从「应用程序」或 Spotlight 打开此设置。"
+        iconHint.stringValue = visible ? language(.iconHint) :
+            language(.hiddenHint)
         writeHint.stringValue = authorized
-            ? (automatic ? "通过检查的外接 NTFS 数据卷可在访达读写。" : "新接入的 NTFS 卷保持系统原有状态。")
-            : "打开后先验证磁盘权限，再由你确认启用。"
+            ? (automatic ? language(.activeHint) : language(.nativeHint))
+            : language(.verifyHint)
         #if DISKBRIDGE_DIRECT_TRIAL
-        if authorized && automatic { writeHint.stringValue = "测试范围仅限 Data 的 Bench 文件夹。" }
+        if authorized && automatic { writeHint.stringValue = language(.trialHint) }
         #endif
         for (toggle, hint) in [(loginSwitch, loginHint), (iconSwitch, iconHint), (writeSwitch, writeHint)] {
             toggle.setAccessibilityHelp(hint.stringValue)
@@ -179,8 +233,7 @@ private final class SettingsSurface: NSView {
         finderButton.isEnabled = !busy
         devicesButton.isEnabled = !busy
         guard warningIcon.isHidden else { return }
-        status.stringValue = message.replacingOccurrences(of: "\n", with: "  ·  ")
-        status.toolTip = message
+        setMessage(message)
         status.textColor = busy ? .labelColor : .secondaryLabelColor
     }
 
@@ -203,18 +256,12 @@ private final class SettingsSurface: NSView {
         window.makeKeyAndOrderFront(nil)
     }
 
-    func showGuide(scope: String) {
+    func showGuide(scope: Phrase) {
         guard window.attachedSheet == nil else { return }
         let dialog = NSAlert()
-        dialog.messageText = "使用 Disk Bridge"
-        dialog.informativeText = """
-        \(scope)
-
-        macOS 将本机的读写入口归为网络宗卷。若系统询问，请允许 Disk Bridge 访问网络宗卷。完全磁盘访问权限只需授予 DiskBridge Access。
-
-        隐藏图标后，可通过 Spotlight 打开 Disk Bridge。保存并关闭文件，在「硬盘菜单」中选择「安全推出整盘」，等到提示已安全推出后再拔盘。
-        """
-        dialog.addButton(withTitle: "知道了")
+        dialog.messageText = language(.guideTitle)
+        dialog.informativeText = [scope, .guidePrivacy, .guideEject].map(language.callAsFunction).joined(separator: "\n\n")
+        dialog.addButton(withTitle: language(.ok))
         dialog.beginSheetModal(for: window)
     }
 }

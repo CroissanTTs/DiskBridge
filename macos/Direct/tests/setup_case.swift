@@ -6,8 +6,8 @@ import Foundation
         // A trial activation cannot silently broaden access to whole volumes.
         let whole = AccessScope.whole
         precondition(whole.key != AccessScope.trial.key && whole.key != "automaticExternalNTFS")
-        precondition(whole.explanation.contains("整卷") && !whole.explanation.contains("Bench"))
-        precondition(AccessScope.trial.explanation.contains("Bench"))
+        precondition(whole.explanation.simplified.contains("整卷") && !whole.explanation.simplified.contains("Bench"))
+        precondition(AccessScope.trial.explanation.simplified.contains("Bench"))
         let old: [String: Bool] = ["trialExternalNTFS": true, "trialExternalNTFS.authorized": true,
                                    "automaticExternalNTFS": true, "automaticExternalNTFS.authorized": true]
         precondition(!whole.approved(in: { old[$0] == true }))

@@ -39,46 +39,56 @@ enum MenuModel {
         if ntfs.count>6 {lines.append("其余 \(ntfs.count-6) 个卷请在菜单栏查看。")}
         return intro+"\n\n"+lines.joined(separator:"\n")
     }
-    static func rows(_ volumes:[TrayVolume],module:ModuleReport?,checking:Bool,failed:Bool,working:Bool) -> [MenuRow] {
+    static func rows(_ volumes:[TrayVolume],module:ModuleReport?,checking:Bool,failed:Bool,working:Bool,
+                     language: AppLanguage = .simplified) -> [MenuRow] {
         var rows=[MenuRow]()
         func add(_ title:String,_ action:MenuAction?=nil,_ symbol:String?=nil,indent:Int=0,shortcut:String="") {
             rows.append(MenuRow(title:title,action:working ? nil:action,symbol:symbol,indent:indent,shortcut:shortcut))
         }
         func separate(){rows.append(MenuRow(title:"",separator:true))}
-        add("打开菜单",.tools,"macwindow",shortcut:"o")
+        add(language(.menu),.tools,"macwindow",shortcut:"o")
         separate()
-        if failed {add("无法读取设备列表",nil,"exclamationmark.triangle")}
-        else if volumes.isEmpty { add(checking ? "正在检查硬盘…":"暂无外接硬盘",nil,"externaldrive") }
+        if failed {add(language(.listingFailed),nil,"exclamationmark.triangle")}
+        else if volumes.isEmpty { add(language(checking ? .checkingDrives : .empty),nil,"externaldrive") }
         for disk in Set(volumes.map(\.child.whole)).sorted(){
             let all=volumes.filter{$0.child.whole==disk}
             for v in all {
                 let name=v.name.count>28 ? String(v.name.prefix(26))+"…":v.name
-                let title=[name,v.format,v.mode].filter{!$0.isEmpty}.joined(separator:"  ·  ")
+                let title=[name,v.format,language(v.modeText)].filter{!$0.isEmpty}.joined(separator:"  ·  ")
                 add(title,v.mounted ? .open(v):nil,v.readOnly && v.mounted ? "externaldrive.badge.lock":"externaldrive")
-                if let tip=v.tip {add(tip,indent:1)}
+                if let tip=v.tipText {add(language(tip),indent:1)}
                 if v.canProtectEvents(module) {
-                    add("在 Windows 隐藏 .fseventsd…",.protectEvents(v),"eye.slash",indent:1)
+                    add(language(.hideEvents),.protectEvents(v),"eye.slash",indent:1)
                 }
                 if v.grantAllowed(module){
-                    add("恢复自动写入…",.permit(v,true),"pencil",indent:1)
+                    add(language(.resumeWriting),.permit(v,true),"pencil",indent:1)
                 }else if v.session?.nextWrite==true {
-                    add("设为只读…",.permit(v,false),"lock",indent:1)
+                    add(language(.makeReadOnly),.permit(v,false),"lock",indent:1)
                 }
             }
             if all.contains(where:\.mounted) {
-                add("安全推出整盘…",.eject(all),"eject")
+                add(language(.ejectAll),.eject(all),"eject")
             }
             separate()
         }
         if volumes.isEmpty{separate()}
         if let module, module.otherNTFS {
-            add("检测到其他 NTFS 驱动",nil,"exclamationmark.triangle")
+            add(language(.anotherDriver),nil,"exclamationmark.triangle")
         }
+        #if DISKBRIDGE_DIRECT
+        // The Direct app inserts its device and login actions at this row.
+        add(language(.settings),.settings,"gearshape")
+        #else
         let enabled=Self.enabled(module)
         add(enabled ? "盘桥 NTFS 已启用":"文件系统扩展…",.settings,enabled ? "checkmark.shield":"gearshape")
-        add("刷新设备",.refresh,"arrow.clockwise",shortcut:"r")
+        #endif
+        add(language(.refresh),.refresh,"arrow.clockwise",shortcut:"r")
         separate()
+        #if DISKBRIDGE_DIRECT
+        add(language(.quit),.quit,"power",shortcut:"q")
+        #else
         add("退出盘桥",.quit,"power",shortcut:"q")
+        #endif
         return rows
     }
 }

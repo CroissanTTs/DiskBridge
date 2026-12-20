@@ -9,7 +9,7 @@
 **v0.4.0 · 組建 49** &nbsp; macOS 26.4 或以上版本 &nbsp; · &nbsp; 安裝檔 3.22 MiB &nbsp; · &nbsp; [MIT](LICENSE)
 
 > [!IMPORTANT]
-> 目前的 App 和安裝說明使用簡體中文。安裝套件沒有 Developer ID 簽章，也未經 Apple 公證。在本機測試時，Gatekeeper 拒絕了這個套件。請確認來源並參閱 [Apple 的安全說明](https://support.apple.com/zh-tw/102445)。請先將重要檔案備份至另一個裝置，再用可還原的副本測試。
+> 公開下載的第 49 版使用簡體中文。[第 51 版開發版本](docs/roadmap.md#繁體中文)已加入繁體中文和英文。安裝套件沒有 Developer ID 簽章，也未經 Apple 公證。在本機測試時，Gatekeeper 拒絕了這個套件。請確認來源並參閱 [Apple 的安全說明](https://support.apple.com/zh-tw/102445)。請先將重要檔案備份至另一個裝置，再用可還原的副本測試。
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/direct/ready-dark.png">
@@ -47,4 +47,4 @@
 | 單一檔案 | 948.3 | 869.1 | 782.3 | 963.3 |
 | 380 個檔案的專案 | 940.0 | 522.6 | 704.9 | 943.3 |
 
-尚無同一顆硬碟的 64 GiB APFS 對照數據。[測試資料](docs/bench/README.md) · [原始碼建置](docs/BUILD.md#disk-bridge-菜单栏版) · [後續計畫](docs/roadmap.md#简体中文) · [問題回報](docs/NTFS-DIRECT.md#反馈问题) · [專案沿革](docs/history.md)
+尚無同一顆硬碟的 64 GiB APFS 對照數據。[測試資料](docs/bench/README.md) · [原始碼建置](docs/BUILD.md#disk-bridge-菜单栏版) · [後續計畫](docs/roadmap.md#繁體中文) · [問題回報](docs/NTFS-DIRECT.md#反馈问题) · [專案沿革](docs/history.md)

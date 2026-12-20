@@ -9,7 +9,7 @@
 **v0.4.0 · build 49** &nbsp; macOS 26.4+ &nbsp; · &nbsp; 3.22 MiB installer &nbsp; · &nbsp; [MIT](LICENSE)
 
 > [!IMPORTANT]
-> The app and installer use Simplified Chinese. The [English guide](docs/guide.en.md) translates the buttons. The installer has no Developer ID signature or Apple notarization. Gatekeeper rejected it in our test. Review [Apple’s guidance](https://support.apple.com/en-us/102445) before installing. **Back up important files separately** and try a disposable copy first.
+> The public download (build 49) uses Simplified Chinese. [Build 51 in development](docs/roadmap.md#in-development) adds English and Traditional Chinese. The [English guide](docs/guide.en.md) translates the buttons. The installer has no Developer ID signature or Apple notarization. Gatekeeper rejected it in our test. Review [Apple’s guidance](https://support.apple.com/en-us/102445) before installing. **Back up important files separately** and try a disposable copy first.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/direct/ready-dark.png">

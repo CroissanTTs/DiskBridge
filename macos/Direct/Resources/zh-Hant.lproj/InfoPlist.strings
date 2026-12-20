@@ -1,0 +1,2 @@
+"NSRemovableVolumesUsageDescription" = "辨識外接 NTFS 資料卷宗，並在通過安全檢查後讀寫資料。";
+"NSNetworkVolumesUsageDescription" = "確認並安全卸載 Finder 中的本機卷宗。Disk Bridge 只使用本機連線，不會連接遠端伺服器。";

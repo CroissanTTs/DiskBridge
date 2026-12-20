@@ -19,8 +19,8 @@ struct TrayVolume: Sendable, Equatable {
     var blocked:Bool
     var session:AccessState?
     var mountedBy:String? = nil
-    var directMode:String? = nil
-    var directTip:String? = nil
+    var directMode:Phrase? = nil
+    var directTip:Phrase? = nil
     var partitionBytes:UInt64? = nil
     var mounted:Bool { !mount.isEmpty }
 
@@ -44,36 +44,38 @@ struct TrayVolume: Sendable, Equatable {
         mount.utf8.elementsEqual(current.mount.utf8) && format==current.format &&
         session?.token==current.session?.token && session?.identity==current.session?.identity
     }
-    var mode:String {
+    var mode: String { modeText.simplified }
+    var tip: String? { tipText?.simplified }
+    var modeText: Phrase {
         if let directMode {return directMode}
-        if !mounted{return "未挂载"}
-        if session?.mode=="stopped" || blocked{return "受保护"}
-        if let session, (session.mode=="read-only") != readOnly {return "状态待核实"}
-        return readOnly ? "只读":"可读写"
+        if !mounted{return .unmounted}
+        if session?.mode=="stopped" || blocked{return .protected}
+        if let session, (session.mode=="read-only") != readOnly {return .uncertain}
+        return readOnly ? .readOnly : .readWrite
     }
-    var tip:String?{
+    var tipText: Phrase? {
         if let directTip {return directTip}
         guard let s=session else{return nil}
-        if s.mode=="stopped"{return "写入已停止，请保留本机日志"}
-        if s.recovery != nil {return "已恢复中断的事务，请核对近期文件"}
-        if s.writing {return "正在写入，请勿断开硬盘"}
-        if !readOnly && !s.nextWrite{return "重连后恢复只读"}
-        if readOnly && s.nextWrite && s.reason=="preference" {return "安全推出并重连后生效"}
+        if s.mode=="stopped"{return .stoppedLog}
+        if s.recovery != nil {return .recovered}
+        if s.writing {return .writing}
+        if !readOnly && !s.nextWrite{return .reconnectReadOnly}
+        if readOnly && s.nextWrite && s.reason=="preference" {return .reconnectApply}
         switch s.reason {
         case nil:return nil
-        case "preference":return "已设为只读"
-        case "check:scope":return "未确认是外接数据卷，保持只读"
-        case "check:preference":return "无法核实读写设置，保持只读"
-        case "check:dirty":return "上次未安全关闭，请先备份"
-        case "check:hibernation":return "发现 Windows 休眠文件"
-        case "check:boot":return "主备引导扇区不一致"
-        case "check:mirror":return "文件记录表镜像不一致"
-        case "check:log":return "NTFS 日志状态不明"
-        case "check:layout":return "卷布局暂不支持写入"
-        case "requested","resource":return "系统要求只读"
-        case "group":return "授权目录不可用"
-        case "journal:busy","journal:conflict":return "请保留本机恢复日志"
-        default:return "未通过写入检查"
+        case "preference":return .setReadOnly
+        case "check:scope":return .scopeUncertain
+        case "check:preference":return .unconfirmed
+        case "check:dirty":return .dirty
+        case "check:hibernation":return .hibernated
+        case "check:boot":return .bootMismatch
+        case "check:mirror":return .mirrorMismatch
+        case "check:log":return .unknownLog
+        case "check:layout":return .unsupportedLayout
+        case "requested","resource":return .systemReadOnly
+        case "group":return .noAccessDirectory
+        case "journal:busy","journal:conflict":return .retainJournal
+        default:return .checkFailed
         }
     }
 }

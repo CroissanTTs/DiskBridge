@@ -2,15 +2,38 @@
 """Build-time policy checks. These tests never run an installer."""
 import hashlib
 import os
+import html as html_tools
+import re
 import shlex
 import subprocess
 import tempfile
 import unittest
+import xml.etree.ElementTree as ET
 from pathlib import Path
 import direct
 
 
 class Naming(unittest.TestCase):
+    def test_distributable_archive_omits_builder_account(self):
+        # A script-only package is enough to reproduce pkgbuild embedding
+        # the local account in the table of contents. No installer is run.
+        with tempfile.TemporaryDirectory() as folder:
+            stage = Path(folder).resolve()
+            scripts = stage / "scripts"
+            scripts.mkdir()
+            hook = scripts / "preinstall"
+            hook.write_text("#!/bin/sh\nexit 1\n")
+            hook.chmod(0o755)
+            output = stage / "sample.pkg"
+            direct.package(stage, scripts, output, "test.diskbridge.metadata")
+            toc = ET.fromstring(subprocess.check_output(
+                ["/usr/bin/xar", "--dump-toc=/dev/stdout", "-f", output]))
+            self.assertIsNotNone(toc.find(".//file"))
+            for key, allowed in (("user", "root"), ("group", "wheel"), ("uid", "0"), ("gid", "0")):
+                self.assertTrue(all(field.text == allowed for field in toc.iter(key)),
+                                f"Local {key} leaked through package metadata")
+            self.assertIsNone(toc.find(".//ea"))
+
     def test_consistent_destination(self):
         self.assertEqual(direct.MENU, Path("Applications/Disk Bridge.app"))
         self.assertIn(direct.MENU, direct.WORKER.parents)
@@ -35,7 +58,7 @@ class Naming(unittest.TestCase):
             self.assertIn('sudo -n -H -u "#$uid"', script)
         self.assertIn("bootstrap system /Library/LaunchDaemons/app.diskbridge.direct.access.plist", post)
         for name in ("welcome.html", "conclusion.html"):
-            info = (direct.HERE / "installer" / name).read_text()
+            info = (direct.HERE / "Resources/zh-Hans.lproj" / name).read_text()
             self.assertIn("登录时", info)
             self.assertIn("Spotlight", info)
 
@@ -105,12 +128,70 @@ class Naming(unittest.TestCase):
             self.assertIn("(Disk Bridge|DiskBridgeDirect)", (direct.HERE / "install" / script).read_text())
 
     def test_explain_permissions_before_and_after_copy(self):
-        for page in ("welcome.html", "conclusion.html"):
-            html = (direct.HERE / "installer" / page).read_text()
-            for expected in ("Disk Bridge", "DiskBridge Access", "完全磁盘访问", "验证权限", "完成并启用"):
-                self.assertIn(expected, html)
-            self.assertNotIn("<script", html)
-            self.assertNotIn("https:", html)
+        labels = {
+            "zh-Hans": ("完全磁盘访问", "验证权限", "完成并启用", "移除 Disk Bridge"),
+            "zh-Hant": ("完全取用磁碟", "驗證權限", "完成並啟用", "移除 Disk Bridge"),
+            "en": ("Full Disk Access", "Verify Access", "Finish & Enable", "Remove Disk Bridge"),
+        }
+        self.assertEqual(set(direct.LANGUAGES), set(labels))
+        for locale, (access, verify, finish, title) in labels.items():
+            folder = direct.HERE / "Resources" / (locale + ".lproj")
+            for page in ("welcome", "conclusion", "remove", "removed"):
+                body = html_tools.unescape((folder / (page + ".html")).read_text())
+                self.assertIn(f'lang="{locale}"', body)
+                for forbidden in ("<script", "https:", "href=", "PRIVATE", "Bench"):
+                    self.assertNotIn(forbidden, body)
+                for expected in ("Disk Bridge", "DiskBridge Access"):
+                    self.assertIn(expected, body)
+                if page in ("welcome", "conclusion"):
+                    for phrase in (access, verify, finish, "Spotlight", "NTFS"):
+                        self.assertIn(phrase, body)
+                else:
+                    self.assertNotIn(finish, body)
+                if locale == "en":
+                    self.assertNotRegex(body, r"[\u4e00-\u9fff]")
+            self.assertEqual(direct.read_strings(folder / "Localizable.strings")["Remove Disk Bridge"], title)
+
+    def test_system_permission_prompts_match_all_three_locales(self):
+        prompts = set()
+        for locale in direct.LANGUAGES:
+            info = direct.privacy_text(locale)
+            self.assertEqual(set(info), {"NSRemovableVolumesUsageDescription", "NSNetworkVolumesUsageDescription"})
+            self.assertIn("NTFS", info["NSRemovableVolumesUsageDescription"])
+            self.assertTrue(all(len(value.strip()) > 10 for value in info.values()))
+            prompts.add(tuple(sorted(info.items())))
+        self.assertEqual(len(prompts), 3)
+
+    def test_only_localization_files_may_be_added_during_upgrade(self):
+        base = {direct.MENU_BINARY, direct.WORKER, direct.DAEMON}
+        languages = {a / "Contents/Resources" / (l + ".lproj") / "InfoPlist.strings"
+                     for a in (direct.MENU, direct.ACCESS) for l in ("en", "zh-Hans", "zh-Hant")}
+        current = base | languages
+        for before, number in [(base | {direct.AGENT}, 49), (base, 50), (current, 51)]:
+            self.assertTrue(direct.compatible_paths(before, current, number))
+            for extra in (direct.MENU / "Contents/MacOS/other",
+                          direct.ACCESS / "Contents/Resources/en.lproj/other.strings"):
+                self.assertFalse(direct.compatible_paths(before | {extra}, current, number))
+                self.assertFalse(direct.compatible_paths(before, current | {extra}, number))
+            self.assertFalse(direct.compatible_paths(before, current - {next(iter(languages))}, number))
+        self.assertFalse(direct.compatible_paths(current - {next(iter(languages))}, current, 51))
+        self.assertFalse(direct.compatible_paths(current, current, 50))
+
+    def test_user_facing_direct_code_keeps_translations_in_the_catalog(self):
+        for path in direct.HERE.glob("*.swift"):
+            if path.name in {"Strings.swift", "LanguagePicker.swift"}:
+                continue
+            with self.subTest(source=path):
+                self.assertNotRegex(path.read_text(), r"[\u4e00-\u9fff]")
+        for path in (direct.HERE / "Strings.swift", direct.ROOT / "macos/Menu/Language.swift"):
+            rows = re.findall(r'static let (\w+) = Self\("([^"]+)", "([^"]+)", "([^"]+)"\)', path.read_text())
+            self.assertGreater(len(rows), 20)
+            for key, simplified, traditional, english in rows:
+                with self.subTest(key=key):
+                    self.assertNotRegex(english, r"[\u4e00-\u9fff]")
+                    for word in ("NTFS", "DiskBridge Access", "Disk Bridge", "GiB", "Spotlight"):
+                        self.assertEqual(word in simplified, word in english)
+                        self.assertEqual(word in simplified, word in traditional)
 
     def test_expanding_scope_requires_a_private_local_migration(self):
         for private in (True, False):
