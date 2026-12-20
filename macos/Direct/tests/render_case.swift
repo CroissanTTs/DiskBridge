@@ -43,9 +43,12 @@ import AppKit
         }
         precondition(access.begin(response))
         access.finish(.denied)
+        precondition(response.apply("busy\tin-use"))
+        let occupied = response.volume
         guard let denied = access.warning.map(language.callAsFunction) else { preconditionFailure("network hint") }
         let states:[(String,[TrayVolume])] = [("ready",[ready]), ("empty",[]), ("multiple",[ready,long]),
-            ("stale",[ready]), ("privacy",[readOnly]), ("verifying",[busy]), ("scroll",Array(repeating:long,count:7)), ("trial",[ready]), ("network",[ready])]
+            ("stale",[ready]), ("privacy",[readOnly]), ("verifying",[busy]), ("scroll",Array(repeating:long,count:7)), ("trial",[ready]), ("network",[ready]),
+            ("eject-in-use",[occupied]), ("eject-unknown",[occupied]), ("eject-long",[occupied])]
         for style: NSAppearance.Name in [.aqua, .darkAqua] {
             let tone = style == .aqua ? "light" : "dark"
             NSApp.appearance=NSAppearance(named:style)
@@ -56,8 +59,13 @@ import AppKit
                 if !volumes.isEmpty { actions.append(.eject(volumes)) }
                 if name == "privacy" { actions.append(.privacy) }
                 if checking { actions=[] }
+                let apps = name == "eject-long" ? ["Photoshop 2027 — Project Suite Studio", "Example Productivity Studio Editor 5", "Preview"] :
+                           name == "eject-in-use" ? ["WPS Office"] : []
+                let failedAt = Calendar.current.date(bySettingHour: 14, minute: 32, second: 8, of: Date())!
+                let report = EjectReport(ready, reason: .inUse, at: failedAt, apps: apps)
+                let issues = name.hasPrefix("eject-") ? [ready.connection: report] : [:]
                 let state = QuickState(volumes:volumes, actions:actions, enabled:name != "empty",
-                                       checking:false, failed:name=="stale", message:name=="network" ? denied : "", language:language)
+                                       checking:false, failed:name=="stale", message:name=="network" ? denied : "", language:language, reports:issues)
                 let panel = QuickPanel(trial:name == "trial",icon:logo, version:version)
                 panel.present(state)
                 let frame = panel.view.bounds
@@ -115,6 +123,14 @@ import AppKit
                     }
                 }
                 if name == "ready" { precondition(titles.contains(language(.readWrite))) }
+                if name.hasPrefix("eject-") {
+                    precondition(titles.contains("14:32:08"))
+                    precondition(titles.contains(language(.notEjected)))
+                    precondition(titles.contains(report.message(in: language)))
+                    precondition(events.contains(.command(.eject(volumes))))
+                } else {
+                    precondition(!titles.contains("14:32:08"))
+                }
                 precondition(foundNetworkHint == (name=="network"))
                 precondition(events.contains(.menu))
                 guard events.filter({ $0 == .command(.tools) }).count == (checking ? 0 : 1)
@@ -136,10 +152,30 @@ import AppKit
                     precondition(!events.contains(.command(.eject(volumes))))
                 }
                 if name == "privacy" { precondition(events.contains(.command(.privacy))) }
+                if name == "scroll" {
+                    // A notification can target a drive below the fold. No
+                    // automatic scroll on a stale or unrelated identifier.
+                    let group = (1...7).map { index in
+                        var disk = ready
+                        disk.connection += UInt64(index * 10)
+                        disk.media += UInt64(index * 10)
+                        return disk
+                    }
+                    let target = group.last!
+                    let issue = EjectReport(target, reason: .inUse, apps: ["Preview"])
+                    panel.present(QuickState(volumes: group, actions: [], enabled: true, checking: false,
+                                             failed: false, message: "", language: language,
+                                             reports: [target.connection: issue]))
+                    let viewport = panel.view.subviews.compactMap { $0 as? NSScrollView }.first!
+                    panel.revealFailure(UUID().uuidString)
+                    precondition(viewport.documentVisibleRect.minY == 0)
+                    panel.revealFailure(issue.id.uuidString)
+                    precondition(viewport.documentVisibleRect.maxY >= viewport.documentView!.bounds.maxY - 1)
+                }
                 panel.view.removeFromSuperview()
                 window.close()
             }
         }
-        print("PASS \(language.rawValue) 18 light/dark native render cases and active, multi-volume, permission, quit and busy controls")
+        print("PASS \(language.rawValue) 24 light/dark native render cases and active, multi-volume, permission, quit and busy controls")
     }
 }

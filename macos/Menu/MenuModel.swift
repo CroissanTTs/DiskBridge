@@ -40,7 +40,8 @@ enum MenuModel {
         return intro+"\n\n"+lines.joined(separator:"\n")
     }
     static func rows(_ volumes:[TrayVolume],module:ModuleReport?,checking:Bool,failed:Bool,working:Bool,
-                     language: AppLanguage = .simplified) -> [MenuRow] {
+                     language: AppLanguage = .simplified,
+                     details: ((TrayVolume) -> [String])? = nil) -> [MenuRow] {
         var rows=[MenuRow]()
         func add(_ title:String,_ action:MenuAction?=nil,_ symbol:String?=nil,indent:Int=0,shortcut:String="") {
             rows.append(MenuRow(title:title,action:working ? nil:action,symbol:symbol,indent:indent,shortcut:shortcut))
@@ -56,7 +57,9 @@ enum MenuModel {
                 let name=v.name.count>28 ? String(v.name.prefix(26))+"…":v.name
                 let title=[name,v.format,language(v.modeText)].filter{!$0.isEmpty}.joined(separator:"  ·  ")
                 add(title,v.mounted ? .open(v):nil,v.readOnly && v.mounted ? "externaldrive.badge.lock":"externaldrive")
-                if let tip=v.tipText {add(language(tip),indent:1)}
+                if let details {
+                    for line in details(v) { add(line,indent:1) }
+                } else if let tip=v.tipText {add(language(tip),indent:1)}
                 if v.canProtectEvents(module) {
                     add(language(.hideEvents),.protectEvents(v),"eye.slash",indent:1)
                 }

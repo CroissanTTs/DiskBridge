@@ -33,7 +33,7 @@ BUNDLE = "app.diskbridge.direct"
 WORKER_ID = BUNDLE + ".volume"
 PKG = BUNDLE + ".install"
 VERSION = "0.4.0"
-BUILD = 51
+BUILD = 52
 LANGUAGES = ("en", "zh-Hans", "zh-Hant")
 RESOURCES = HERE / "Resources"
 MIN_OS = "26.4"
@@ -152,6 +152,8 @@ def build(root, work, trial):
         *(ROOT / "macos/Menu" / (n + ".swift") for n in ("Language", "Inventory", "MenuModel", "StatusIcon", "Application")),
         HERE / "Strings.swift", HERE / "LanguagePicker.swift",
         HERE / "Connection.swift", HERE / "QuickState.swift", HERE / "QuickPanel.swift",
+        HERE / "EjectReport.swift", HERE / "OpenApplications.swift",
+        HERE / "EjectNotifications.swift", HERE / "EjectDiagnostics.swift",
         HERE / "AccessSetup.swift", HERE / "AccessPanel.swift",
         HERE / "Startup.swift", HERE / "MenuPresence.swift", HERE / "SettingsPanel.swift",
         HERE / "Tray.swift", "-o", root / MENU_BINARY)

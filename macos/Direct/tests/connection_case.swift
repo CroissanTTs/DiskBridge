@@ -4,6 +4,10 @@ import Foundation
 @main
 struct DirectCheck {
     static func main() throws {
+        guard !Phrase.notEjected.simplified.contains("占用") else {
+            print("FAIL an unknown eject failure must not blame an open file")
+            exit(1)
+        }
         func sample(_ id: UInt64 = 41, _ drive: UInt64 = 31, driver: String = "ntfs",
                     readOnly: Bool = true, blocked: Bool = false) -> TrayVolume {
             TrayVolume(child: Partition(whole: "disk7", device: "disk7s1", apfs: false),
@@ -77,7 +81,15 @@ struct DirectCheck {
             print("FAIL a hidden app must signal an unexpected worker exit after mount")
             exit(1)
         }
-        precondition(view.apply("busy\t") && view.canOpen)
+        for (value, hint) in [("changed", Phrase.ejectChanged), ("unknown", .ejectUnknown),
+                              ("denied", .ejectDenied), ("unexpected detail", .ejectUnknown)] {
+            var blocked = view
+            guard blocked.apply("busy\t" + value), blocked.hint == hint, blocked.canOpen else {
+                print("FAIL an unmount refusal is not always a file in use")
+                exit(1)
+            }
+        }
+        precondition(view.apply("busy\tin-use") && view.canOpen && view.hint == .filesBusy)
         precondition(view.backgroundWarning() == nil)
         precondition(view.apply("verifying\t") && !view.canOpen && !view.canEject && !view.mayUnplug)
         precondition(!view.apply("ready\t/Volumes/a"))

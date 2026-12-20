@@ -19,8 +19,12 @@ import ServiceManagement
         process.standardOutput = events
         process.standardError = FileHandle.nullDevice
     }
-    func send(_ command: UInt8) {
-        if process.isRunning { try? control.fileHandleForWriting.write(contentsOf: Data([command])) }
+    @discardableResult func send(_ command: UInt8) -> Bool {
+        guard process.isRunning else { return false }
+        do {
+            try control.fileHandleForWriting.write(contentsOf: Data([command]))
+            return true
+        } catch { return false }
     }
 }
 
@@ -31,6 +35,13 @@ import ServiceManagement
     private let startup: Startup
     private let readVolumes: @Sendable () throws -> [TrayVolume]
     private let loginLaunch: () -> Bool
+    private let diagnostics: EjectDiagnostics
+    private let confirmEject: @MainActor ([TrayVolume], AppLanguage) -> Bool
+    private let ejectDisk: @Sendable ([TrayVolume]) throws -> Void
+    private var selectedFailure: String?
+    private var selectedReport: EjectReport? {
+        diagnostics.reports.values.first { $0.id.uuidString == selectedFailure } ?? diagnostics.latest
+    }
     private let menu = NSMenu()
     private lazy var presence = MenuPresence(item: status, preferences: preferences)
     private var preferencesPanel: SettingsPanel?
@@ -66,7 +77,12 @@ import ServiceManagement
             .joined(separator: "\n")
     }
     private var last: Phrase?
-    private var ejecting: (group: [TrayVolume], managed: Set<Attachment>)?
+    private struct EjectAttempt {
+        let group: [TrayVolume]
+        let managed: Set<Attachment>
+        var singleWorker: Bool { managed.count == 1 && group.count == 1 }
+    }
+    private var ejecting: EjectAttempt?
     private var busy: Bool { quitting || ejecting != nil }
 
     private var key: String { scopePolicy.key }
@@ -75,14 +91,35 @@ import ServiceManagement
     init(item: NSStatusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength),
          preferences: UserDefaults = .standard, startup: Startup? = nil,
          readVolumes: @escaping @Sendable () throws -> [TrayVolume] = { try Catalog.snapshots() },
-         loginLaunch: @escaping () -> Bool = { Startup.loginEvent(NSAppleEventManager.shared().currentAppleEvent) }) {
+         loginLaunch: @escaping () -> Bool = { Startup.loginEvent(NSAppleEventManager.shared().currentAppleEvent) },
+         diagnostics: EjectDiagnostics = EjectDiagnostics(),
+         confirmEject: @escaping @MainActor ([TrayVolume], AppLanguage) -> Bool = Tray.confirm,
+         ejectDisk: @escaping @Sendable ([TrayVolume]) throws -> Void = Catalog.eject) {
         self.status = item
         self.preferences = preferences
         self.language = AppLanguage.read(from: preferences)
         self.startup = startup ?? Startup(preferences: preferences)
         self.readVolumes = readVolumes
         self.loginLaunch = loginLaunch
+        self.diagnostics = diagnostics
+        self.confirmEject = confirmEject
+        self.ejectDisk = ejectDisk
         super.init()
+        diagnostics.language = language
+        diagnostics.onChange = { [weak self] in self?.render() }
+        diagnostics.notifications.onOpen = { [weak self] id in
+            guard let self else { return }
+            selectedFailure = id
+            renderSettings()
+            showPanel()
+            (popup?.contentViewController as? QuickPanel)?.revealFailure(id)
+        }
+    }
+
+    func applicationWillFinishLaunching(_ notification: Notification) {
+        guard Bundle.main.bundleURL.pathExtension == "app", Bundle.main.bundleIdentifier != nil,
+              diagnostics.notifications.transport == nil else { return }
+        diagnostics.notifications.install()
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -157,6 +194,7 @@ import ServiceManagement
             if let current {
                 physical = current
                 let keys = Set(current.map(Attachment.init))
+                diagnostics.retain(keys.union(workers.keys))
                 problems = problems.filter { keys.contains($0.key) }
                 schedule.retainRecent(keys.union(workers.keys))
                 let waiting = Connections.waiting(current, serving: workers.values.map { $0.view.original })
@@ -217,8 +255,14 @@ import ServiceManagement
     private func update(_ job: Job) {
         if job.view.state == .ready { checkEntry(job) }
         if job.view.state == .busy || job.view.state == .stopped {
-            last = job.view.hint
-            abortExit()
+            let view = job.view
+            if ejecting?.managed.contains(Attachment(view.original)) == true {
+                let mount = EjectMount(view.volume, endpoint: view.endpoint)
+                failEject(view.volume, view.state == .stopped ? .verification : view.refusal, [mount])
+            } else if !diagnostics.hasAttempt(view.original.connection) || view.state == .stopped {
+                last = view.hint
+            }
+            abortQuit()
         }
         if job.view.state == .verifying && job.view.verifiedGiB > 0 {
             if workers.values.filter({ $0.view.state == .verifying }).count == 1 {
@@ -238,13 +282,15 @@ import ServiceManagement
         guard workers[id] === job else { return }
         workers[id] = nil
         let view = job.view
+        let requested = ejecting?.managed.contains(id) == true
         let retry = exit != 0 && automatic && !busy && schedule.retryNativeBusy(view)
         if retry {
             last = .systemBusy
         } else if exit != 0 || !view.terminal || view.state == .failed {
             problems[id] = view
             last = view.hint ?? .serviceExit
-            abortExit()
+            if requested { failEject(view.original, .verification) }
+            abortQuit()
             if view.needsPrivacy && automatic {
                 access.revoke()
                 preferences.removeObject(forKey: approvedKey)
@@ -257,12 +303,18 @@ import ServiceManagement
         } else if view.state == .interrupted {
             problems[id] = view
             last = view.hint ?? view.status
-            abortExit()
+            if requested { failEject(view.original, .interrupted) }
+            abortQuit()
         } else if view.mayUnplug {
             physical.removeAll { $0.connection == id.whole }
             last = .diskEjected(view.original.name)
+            diagnostics.clear(id.whole)
+            if requested { ejecting = nil }
         } else if view.state == .disconnected {
-            last = .verifiedOther
+            if requested { failEject(view.original, .otherPartitions) }
+            else { last = .verifiedOther }
+        } else if requested && (ejecting?.singleWorker == true || view.state != .paused) {
+            failEject(view.original, .changed)
         }
         warnIfHidden(view, workerFailed: exit != 0 || !view.terminal)
         if !workers.values.contains(where: { $0.view.state == .verifying }) {
@@ -270,15 +322,14 @@ import ServiceManagement
             verifyPanel = nil
             verifyMessage = nil
         }
-        if let request = ejecting, request.managed.allSatisfy({ workers[$0] == nil }) {
+        if requested, let request = ejecting, !request.singleWorker, request.managed.allSatisfy({ workers[$0] == nil }) {
             finishEject(request.group, request.managed)
         }
         if quitting && workers.isEmpty { NSApp.reply(toApplicationShouldTerminate: true) }
         render()
         refresh(delay: retry ? 1800 : 350)
     }
-    private func abortExit() {
-        ejecting = nil
+    private func abortQuit() {
         if quitting { quitting = false; NSApp.reply(toApplicationShouldTerminate: false) }
     }
     private func showVerification() {
@@ -315,7 +366,12 @@ import ServiceManagement
     }
     private func rows() -> [MenuRow] {
         let display = QuickState.display(volumes, failed: failed)
-        let items = MenuModel.rows(display, module: nil, checking: checking, failed: failed, working: false, language: language)
+        let items = MenuModel.rows(display, module: nil, checking: checking, failed: failed,
+                                   working: false, language: language) { [language, reports = diagnostics.reports] volume in
+            let (tip, report) = QuickState.details(volume, reports: reports)
+            let note = report.map { "\($0.clock) · \(language(.notEjected)) · \($0.message(in: language))" }
+            return [tip.map(language.callAsFunction), note].compactMap { $0 }
+        }
         var result: [MenuRow] = []
         for var item in items {
             if case .tools = item.action {
@@ -366,7 +422,8 @@ import ServiceManagement
 
     private func quickState(_ choices: [MenuRow]) -> QuickState {
         QuickState(volumes: volumes, actions: choices.compactMap(\.action), enabled: automatic,
-                   checking: checking, failed: failed, message: notice, language: language)
+                   checking: checking, failed: failed, message: notice, language: language,
+                   reports: diagnostics.reports)
     }
 
     private func showPanel() {
@@ -575,6 +632,7 @@ import ServiceManagement
     private func changeLanguage(_ option: AppLanguage) {
         guard language != option else { return }
         language = option
+        diagnostics.language = option
         option.save(in: preferences)
         // Refresh existing views in place. Do not reopen a connection, start a
         // permission check or lose the warning from a completed writer.
@@ -588,6 +646,9 @@ import ServiceManagement
         guard let panel = preferencesPanel else { return }
         let message: String
         if let progress = verificationText { message = progress }
+        else if let report = selectedReport {
+            message = [report.summary(in: language), notice].filter { !$0.isEmpty }.joined(separator: "\n")
+        }
         else if !notice.isEmpty { message = notice }
         else if failed { message = language(.rescan) }
         else if checking { message = language(.checkingDrives) }
@@ -632,35 +693,61 @@ import ServiceManagement
         }
         NSWorkspace.shared.open(URL(fileURLWithPath: device.mount, isDirectory: true))
     }
-    private func eject(_ group: [TrayVolume]) {
-        guard !busy, let disk = group.first else { return }
+    private static func confirm(_ group: [TrayVolume], _ language: AppLanguage) -> Bool {
         let box = NSAlert()
         box.messageText = language(.ejectQuestion)
         box.informativeText = language(.ejectExplanation(group.map(\.name)))
         box.addButton(withTitle: language(.ejectAction))
         box.addButton(withTitle: language(.cancel))
         NSApp.activate()
-        guard box.runModal() == .alertFirstButtonReturn, !busy,
-              group == volumes.filter({ $0.child.whole == disk.child.whole }) else { refresh(); return }
+        return box.runModal() == .alertFirstButtonReturn
+    }
+
+    private func failEject(_ volume: TrayVolume, _ reason: EjectReason, _ mounts: [EjectMount] = []) {
+        ejecting = nil
+        if last == .unmounting { last = nil }
+        diagnostics.record(volume, reason: reason, mounts: mounts)
+    }
+
+    private func eject(_ group: [TrayVolume]) {
+        guard !busy, let disk = group.first, confirmEject(group, language), !busy else { return }
+        // The confirmation can run a nested event loop. A different disk
+        // might now occupy the same BSD number, with the same display name.
+        diagnostics.clear(disk.connection)
+        selectedFailure = nil
+        guard !failed, group == volumes.filter({ $0.child.whole == disk.child.whole }) else {
+            failEject(disk, .changed)
+            refresh()
+            return
+        }
         let jobs = group.compactMap { workers[Attachment($0)] }
-        guard jobs.allSatisfy({ $0.view.canEject }) else { return }
+        guard jobs.allSatisfy({ $0.view.canEject }) else {
+            failEject(disk, .changed)
+            return
+        }
         let keys = Set(jobs.map { Attachment($0.view.original) })
-        if jobs.count == 1 && group.count == 1 {
-            jobs[0].send(101)
-            last = .unmounting
-        } else {
-            ejecting = (group, keys)
-            if jobs.isEmpty { finishEject(group, keys) }
-            else { jobs.forEach { $0.send(112) } }
+        let attempt = EjectAttempt(group: group, managed: keys)
+        ejecting = attempt
+        last = .unmounting
+        if jobs.isEmpty { finishEject(group, keys) }
+        for job in jobs {
+            // Single worker ejects directly. Siblings must restore the
+            // native read-only mounts before a single whole-disk eject.
+            guard job.send(attempt.singleWorker ? 101 : 112) else {
+                failEject(job.view.volume, .unknown)
+                break
+            }
         }
         render()
     }
+
     private func finishEject(_ before: [TrayVolume], _ restored: Set<Attachment>) {
+        guard let disk = before.first else { return }
         Task {
-            do {
-                try await Task.detached {
-                    let live = try Catalog.snapshots()
-                    var expected: [TrayVolume] = []
+            let result = await Task.detached { [readVolumes, ejectDisk] () -> (EjectReason, [EjectMount])? in
+                var expected: [TrayVolume] = []
+                do {
+                    let live = try readVolumes()
                     for v in before {
                         if restored.contains(Attachment(v)) {
                             guard let fresh = live.first(where: { Attachment($0) == Attachment(v) }),
@@ -669,11 +756,19 @@ import ServiceManagement
                             expected.append(fresh)
                         } else { expected.append(v) }
                     }
-                    try Catalog.eject(expected)
-                }.value
+                    try ejectDisk(expected)
+                    return nil
+                } catch {
+                    return (EjectReason.classify(error), expected.map { EjectMount($0) })
+                }
+            }.value
+            if let (reason, mounts) = result {
+                failEject(disk, reason, mounts)
+            } else {
+                diagnostics.clear(disk.connection)
                 last = .ejected
-            } catch { last = .notEjected }
-            ejecting = nil
+                ejecting = nil
+            }
             refresh()
             render()
         }
@@ -708,6 +803,7 @@ import ServiceManagement
     }
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
     func applicationWillTerminate(_ notification: Notification) {
+        diagnostics.retain([])
         presence.stopObserving()
         refreshTask?.cancel()
         settleTask?.cancel()

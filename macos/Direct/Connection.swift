@@ -103,7 +103,7 @@ struct EntryAccess {
     static func result(_ code: Int32) -> Outcome {
         code == EPERM || code == EACCES ? .denied : .changed
     }
-    private static func live(_ point: String, _ expected: UInt64) -> Bool {
+    static func live(_ point: String, _ expected: UInt64) -> Bool {
         var base: UnsafeMutablePointer<statfs>?
         let count = getmntinfo_r_np(&base, MNT_NOWAIT)
         guard count > 0, let base else { return false }
@@ -134,6 +134,7 @@ struct ProgressView: Sendable {
     private(set) var endpoint: UInt64 = 0
     private(set) var path = ""
     private(set) var detail = ""
+    private(set) var refusal: EjectReason = .unknown
     private(set) var nativeBusy = false
     private(set) var verifiedGiB: UInt64 = 0
     init(_ device: TrayVolume) { original = device }
@@ -175,7 +176,7 @@ struct ProgressView: Sendable {
     var hint: Phrase? {
         switch state {
         case .interrupted: return .lostConnection
-        case .busy: return .filesBusy
+        case .busy: return refusal == .inUse ? .filesBusy : refusal.instruction
         case .stopped: return .saveFailed
         case .disconnected, .detached: return .checkOther
         case .failed:
@@ -232,6 +233,12 @@ struct ProgressView: Sendable {
         case .busy:
             if state == .stopped { return true }
             guard canOpen else { return false }
+            switch value {
+            case "in-use": refusal = .inUse
+            case "changed": refusal = .changed
+            case "denied": refusal = .denied
+            default: refusal = .unknown
+            }
         case .verifying: guard canEject else { return false }
         case .ejected, .paused, .released, .disconnected, .interrupted: guard state == .verifying else { return false }
         case .detached: guard !canOpen else { return false }

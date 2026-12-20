@@ -144,7 +144,7 @@ extension Phrase {
     static let ejectAction = Self("安全推出", "安全退出", "Eject Safely")
     static let cancel = Self("取消", "取消", "Cancel")
     static let unmounting = Self("正在卸载，请保持连接", "正在卸載，請保持連線", "Unmounting. Keep the drive connected.")
-    static let notEjected = Self("未推出，请关闭占用文件的应用再试", "尚未退出，請關閉使用檔案的 App 後再試一次", "Drive not ejected. Close apps using its files and try again.")
+    static let notEjected = Self("推出失败", "退出失敗", "Eject failed")
 
     static func ejectExplanation(_ names: [String]) -> Self {
         let chinese = names.joined(separator: "、")
@@ -152,5 +152,20 @@ extension Phrase {
         return Self("请先保存并关闭文件。将核验写入并推出 \(chinese)。",
                     "請先儲存並關閉檔案。系統將驗證寫入內容並退出 \(chinese)。",
                     "Save and close your files first. Disk Bridge will verify pending writes, then eject \(english).")
+    }
+}
+
+// Eject diagnostics. Only display names are interpolated.
+extension Phrase {
+    static let ejectUnknownApp = Self("硬盘正在使用，未能识别占用应用。请关闭文件后重试。", "磁碟使用中，未能識別使用中的 App。請關閉檔案後再試。", "Drive in use. Couldn’t identify the app. Close your files and try again.")
+    static let ejectChanged = Self("硬盘或分区已变化，请刷新设备后再试。", "磁碟或分割區已變更，請重新整理裝置後再試。", "The drive or its partitions changed. Refresh the drive list and try again.")
+    static let ejectDenied = Self("macOS 拒绝卸载，请检查磁盘访问权限。", "macOS 拒絕卸載，請檢查磁碟取用權限。", "macOS denied the unmount. Check disk access permissions.")
+    static let ejectUnknown = Self("未能确认原因，请保持连接并刷新设备。", "無法確認原因，請保持連線並重新整理裝置。", "The cause is unknown. Keep the drive connected and refresh the drive list.")
+    static let ejectApps = Self("当时占用", "當時使用中", "In use by")
+
+    static func ejectInUse(_ list: String) -> Self {
+        Self("\(list) 正在使用此盘。请保存并关闭文件后重试。",
+             "\(list) 正在使用此磁碟。請儲存並關閉檔案後再試。",
+             "In use by \(list). Save and close your files, then try again.")
     }
 }

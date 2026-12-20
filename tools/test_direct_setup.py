@@ -57,7 +57,9 @@ def main():
         sources = [*strings, MAC / "Common/Access.swift", MAC / "HostShared/Selection.swift",
                    MAC / "HostShared/EventsNotice.swift", MAC / "Menu/Inventory.swift",
                    MAC / "Menu/MenuModel.swift", MAC / "Menu/StatusIcon.swift",
-                   DIRECT / "Connection.swift", DIRECT / "QuickState.swift", DIRECT / "QuickPanel.swift"]
+                   DIRECT / "Connection.swift", DIRECT / "QuickState.swift", DIRECT / "QuickPanel.swift",
+                   DIRECT / "EjectReport.swift", DIRECT / "OpenApplications.swift",
+                   DIRECT / "EjectNotifications.swift", DIRECT / "EjectDiagnostics.swift"]
         setup = DIRECT / "AccessSetup.swift"
         startup = DIRECT / "Startup.swift"
         presence = DIRECT / "MenuPresence.swift"
@@ -73,6 +75,7 @@ def main():
             ("setup", [*strings, setup], []),
             ("access_panel", [*strings, picker, setup, DIRECT / "AccessPanel.swift"], []),
             ("connection", sources, []),
+            ("eject", sources, []),
             ("panel", sources, []),
             ("render", sources, [f"{VERSION} ({BUILD})"]),
         ):
@@ -83,7 +86,7 @@ def main():
                     output = temp / language / test
                     output.mkdir(parents=True)
                     run(exe, icon, output, *args, language)
-                    count = 16 if test == "access_panel" else 18
+                    count = {"access_panel": 16, "settings": 18, "render": 24}[test]
                     need(len(list(output.glob("*.png"))) == count, "Missing or duplicate localized render")
             else:
                 run(exe, *args)
@@ -94,6 +97,10 @@ def main():
                 helper = temp / "Contents/Helpers/DiskBridgeVolume"
                 helper.parent.mkdir(parents=True)
                 os.link(exe, helper)
+                run(exe, temp, "--eject")
+                run(exe, temp, "--mixed-eject")
+                run(exe, temp, "--failed-eject")
+                run(exe, "--native-eject")
                 run(exe, temp)
         objc = ["xcrun", "clang++", "-std=c++20", "-fblocks", "-fobjc-arc",
                 "-Wall", "-Wextra", "-Werror"]

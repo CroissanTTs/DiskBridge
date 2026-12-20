@@ -22,6 +22,30 @@ import Foundation
         precondition(active.entries[0].name == "外接 Data" && active.entries[0].status == "可读写")
         precondition(active.entries[0].open == .open(v) && active.entries[0].eject == .eject([v]))
         precondition(active.automatic && active.can(.automatic) && !active.can(.open(a)))
+        let report = EjectReport(v, reason: .inUse, apps: ["WPS Office"])
+        func withReport(_ devices: [TrayVolume]) -> QuickState {
+            QuickState(volumes: devices, actions: actions, enabled: true, checking: false, failed: false,
+                       message: "", reports: [v.connection: report])
+        }
+        precondition(withReport([v,b]).entries.map(\.report) == [report, nil])
+        precondition(active.entries[0].report == nil)
+        var other = v
+        other.media += 1
+        precondition(withReport([other]).entries[0].report == nil)
+        other = v
+        other.connection += 1
+        precondition(withReport([other]).entries[0].report == nil)
+        var inUse = v
+        inUse.directTip = .filesBusy
+        precondition(withReport([inUse]).entries[0].tip == nil)
+        guard withReport([inUse]).entries[0].writable else {
+            print("FAIL a busy file alone does not change the read-write state")
+            exit(1)
+        }
+        inUse.directTip = .saveFailed
+        precondition(!withReport([inUse]).entries[0].writable)
+        precondition(withReport([inUse]).entries[0].tip == Phrase.saveFailed.simplified)
+        print("PASS failure time and apps are scoped to one attachment and preserve critical warnings")
         let mixed = panel([v,b],[.eject([v,b]),.open(b)])
         precondition(mixed.entries[0].eject == nil && mixed.entries[1].eject == .eject([v,b]))
         precondition(mixed.entries.last?.multiple == true && !mixed.can(.automatic))

@@ -7,6 +7,7 @@ struct QuickState: Equatable {
     struct Entry: Equatable {
         var name, subtitle, status: String
         var tip: String?
+        let report: EjectReport?
         var open: MenuAction?
         var eject: MenuAction?
         var multiple, readable, writable: Bool
@@ -37,8 +38,18 @@ struct QuickState: Equatable {
         }
     }
 
+    static func details(_ volume: TrayVolume, reports: [UInt64: EjectReport]) -> (Phrase?, EjectReport?) {
+        guard let report = reports[volume.connection], report.target == Attachment(volume) else {
+            return (volume.tipText, nil)
+        }
+        let tip = volume.tipText
+        let redundant = tip == .filesBusy || tip == report.reason.instruction
+        return (redundant ? nil : tip, report)
+    }
+
     init(volumes: [TrayVolume], actions: [MenuAction], enabled: Bool, checking: Bool,
-         failed: Bool, message: String, language: AppLanguage = .simplified) {
+         failed: Bool, message: String, language: AppLanguage = .simplified,
+         reports: [UInt64: EjectReport] = [:]) {
         self.language = language
         let actions = actions.filter { Self.allowed($0, failed: failed) }
         self.actions = actions
@@ -70,10 +81,13 @@ struct QuickState: Equatable {
                     fields.append(String(format: "%.0f MB", Double(n) / 1e6))
                 }
             }
+            let (tip, report) = Self.details(v, reports: reports)
             return Entry(name: v.name, subtitle: fields.joined(separator: " · "), status: language(v.modeText),
-                         tip: v.tipText.map(language.callAsFunction), open: v.mounted && actions.contains(open) ? open : nil, eject: eject,
+                         tip: tip.map(language.callAsFunction), report: report,
+                         open: v.mounted && actions.contains(open) ? open : nil, eject: eject,
                          multiple: all.count > 1, readable: v.mounted && !failed,
-                         writable: v.mounted && !v.readOnly && !v.blocked && v.tipText == nil)
+                         writable: v.mounted && !v.readOnly && !v.blocked &&
+                            (v.tipText == nil || v.tipText == .filesBusy))
         }
     }
 

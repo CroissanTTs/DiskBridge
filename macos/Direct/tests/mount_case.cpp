@@ -51,7 +51,9 @@ int main(int argc,char **argv) try{
                 std::array<char,16384> msg{},back{};
                 arc4random_buf(msg.data(),msg.size());
                 CHECK(write(f.fd,msg.data(),msg.size())==ssize_t(msg.size()) && !fsync(f.fd));
-                CHECK(!session.unmount() && session.status()==Mounted::active && session.alive());
+                const char* refusal=nullptr;
+                CHECK(!session.unmount(&refusal) && session.status()==Mounted::active && session.alive());
+                CHECK(refusal && (std::string_view(refusal)=="in-use" || std::string_view(refusal)=="unknown"));
                 std::cout<<"PASS busy volume still served after normal eject was refused"<<std::endl;
                 CHECK(pread(f.fd,back.data(),back.size(),0)==ssize_t(back.size()) && back==msg);
                 arc4random_buf(msg.data(),msg.size());

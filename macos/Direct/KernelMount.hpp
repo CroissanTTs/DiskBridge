@@ -136,15 +136,29 @@ public:
             insist(false,EIO,"local mount");
         }
     }
-    bool unmount()const {
+    bool unmount(const char** refusal=nullptr)const {
+        if(refusal)*refusal="unknown";
         auto s=status();
         if(s==Mounted::absent)return true;
-        if(s!=Mounted::active && s!=Mounted::unsafe)return false;
+        if(s!=Mounted::active && s!=Mounted::unsafe){
+            if(refusal && s==Mounted::foreign)*refusal="changed";
+            return false;
+        }
         if(!::unmount(point.c_str(),0))return status()==Mounted::absent;
+        const int code=errno;
         // The unprivileged macOS tool also notifies mountd on a normal unmount.
-        if(errno==EBUSY || status()!=s)return status()==Mounted::absent;
+        if(code==EBUSY || status()!=s){
+            auto after=status();
+            if(refusal && after==s && code==EBUSY)*refusal="in-use";
+            if(refusal && after==Mounted::foreign)*refusal="changed";
+            return after==Mounted::absent;
+        }
+        // The helper can fail for a different reason from the syscall.
+        // Keep the final cause unknown unless the mount itself changed.
         mountCommand({"/sbin/umount",point});
-        return status()==Mounted::absent;
+        auto after=status();
+        if(refusal && after==Mounted::foreign)*refusal="changed";
+        return after==Mounted::absent;
     }
     void finish(const std::function<void()>& progress={}){
         insist(status()==Mounted::absent,EBUSY,"volume in use");

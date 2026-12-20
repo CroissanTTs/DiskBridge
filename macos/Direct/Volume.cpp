@@ -53,11 +53,12 @@ static End supervise(KernelMount& mount,Claim& claim,Disc& device) {
         }
         if((leaving || disconnected) && nanos()>=retry)cmd='p';
         if(cmd!='p' && cmd!='e' && cmd!='r')continue;
-        if(mount.unmount()){
+        const char* refusal=nullptr;
+        if(mount.unmount(&refusal)){
             if(disconnected)return End::removed;
             return cmd=='p'?End::paused:cmd=='r'?End::released:End::ejected;
         }
-        if(!orphan)notify("busy");
+        if(!orphan)notify("busy",refusal);
         retry=nanos()+5'000'000'000ull;
     }
 }

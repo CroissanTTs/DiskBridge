@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 import AppKit
 import ServiceManagement
+import UserNotifications
 
 @MainActor private final class TestLogin: LoginRegistration {
     var status: SMAppService.Status = .enabled
@@ -19,7 +20,11 @@ import ServiceManagement
         _ = NSApplication.shared
         NSApp.setActivationPolicy(.prohibited)
         let unverified = CommandLine.arguments.dropFirst().first == "--pending-setup"
-        let active = CommandLine.arguments.count == 2 && !unverified
+        let native = CommandLine.arguments.last == "--native-eject"
+        let eject = CommandLine.arguments.last == "--eject"
+        let multiple = CommandLine.arguments.last == "--mixed-eject"
+        let late = CommandLine.arguments.last == "--failed-eject"
+        let active = eject || multiple || late || (CommandLine.arguments.count == 2 && !unverified && !native)
         if active {
             // A private copy of this test binary must be the only worker a
             // synthetic NTFS listing could start. Do not try an installed app.
@@ -56,12 +61,38 @@ import ServiceManagement
         defer { NSStatusBar.system.removeStatusItem(item) }
         let service = TestLogin()
         let start = Startup(service: service, preferences: prefs)
+        @MainActor final class Attempts {
+            var count = 0
+            var alerts = [UNNotificationRequest]()
+            var removed = Set<String>()
+        }
+        let attempts = Attempts()
+        let log = EjectDiagnostics { entry in
+            multiple && entry.volume.media != 125 ? [] : ["WPS Office"]
+        }
+        log.notifications.transport = .init(settings: { .authorized }, request: { false },
+            add: { attempts.alerts.append($0) }, remove: { attempts.removed.insert($0) })
         let tray = Tray(item: item, preferences: prefs, startup: start, readVolumes: {
-            [TrayVolume(child: .init(whole: "disk9900", device: "disk9900s1", apfs: !active),
+            var devices = [TrayVolume(child: .init(whole: "disk9900", device: "disk9900s1", apfs: !active),
                         connection: 123, media: 124, name: "Sample", mount: "/Volumes/Sample",
                         format: active ? "NTFS" : "APFS", readOnly: active, blocked: false, session: nil,
                         mountedBy: active ? "ntfs" : "apfs")]
-        }, loginLaunch: { true })
+            if multiple {
+                devices.append(TrayVolume(child: .init(whole: "disk9900", device: "disk9900s2", apfs: false),
+                    connection: 123, media: 125, name: "Backup", mount: "/Volumes/Backup",
+                    format: "exFAT", readOnly: false, blocked: false, session: nil, mountedBy: "exfat"))
+            }
+            return devices
+        }, loginLaunch: { true }, diagnostics: log, confirmEject: { _, _ in
+            attempts.count += 1
+            return attempts.count > 1
+        }, ejectDisk: { devices in
+            if multiple {
+                precondition(devices.count == 2 && devices.contains { $0.media == 124 && $0.mountedBy == "ntfs" && $0.readOnly })
+                throw posix(EBUSY)
+            }
+            throw posix(ESTALE)
+        })
         tray.applicationDidFinishLaunching(.init(name: NSApplication.didFinishLaunchingNotification))
         if unverified {
             try await Task.sleep(for: .milliseconds(2100))
@@ -119,6 +150,72 @@ import ServiceManagement
                 if case let .eject(group)? = row.representedObject as? MenuAction { return group.first?.name == "Sample" }
                 return false
             }
+        }
+        if eject || native || multiple || late {
+            func performEject() {
+                let index = menu.items.firstIndex { item in
+                    if case .eject? = item.representedObject as? MenuAction { return item.isEnabled }
+                    return false
+                }!
+                menu.performActionForItem(at: index)
+            }
+            precondition(attempts.alerts.isEmpty)
+            performEject()
+            precondition(attempts.count == 1 && attempts.alerts.isEmpty && log.reports.isEmpty)
+            let marker = Bundle.main.bundleURL.appendingPathComponent("fail-eject-once")
+            if late { try Data().write(to: marker, options: .withoutOverwriting) }
+            defer { if late { try? FileManager.default.removeItem(at: marker) } }
+            performEject()
+            try await eventually("no notification for failed eject") { attempts.alerts.count == 1 }
+            let alert = attempts.alerts[0]
+            let report = log.reports[123]!
+            precondition(alert.identifier == report.id.uuidString)
+            precondition(alert.content.title.contains(multiple ? "Backup" : "Sample"))
+            precondition(alert.content.body.contains("WPS Office") == (eject || multiple))
+            precondition(report.reason == (native ? .changed : late ? .verification : .inUse))
+            precondition(!alert.content.body.contains("/Volumes"))
+            if late {
+                precondition(alert.content.body.contains("核验"))
+                precondition(!writable() && !item.isVisible)
+                precondition(entries.compactMap { $0 as? NSTextField }.contains { $0.stringValue.contains("核验") })
+                precondition(tray.applicationShouldTerminate(NSApp) == .terminateNow)
+                print("PASS verification failure takes priority over occupancy and never reports success")
+                return
+            }
+            let summary = report.summary(in: .simplified)
+            precondition(entries.compactMap { $0 as? NSTextField }.contains { $0.stringValue.contains(summary) })
+            guard let index = menu.items.firstIndex(where: { $0.title.contains(report.clock) }),
+                  index > 0, menu.items[index].indentationLevel == 1,
+                  menu.items[index-1].title.contains(multiple ? "Backup" : "Sample"),
+                  !menu.items.contains(where: { $0.title == Phrase.filesBusy.simplified }) else {
+                print("FAIL show the explanation only once under its drive in the commands menu")
+                exit(1)
+            }
+            window.close()
+            log.notifications.open(alert.identifier)
+            try await eventually("notification click did not restore hidden settings") {
+                NSApp.windows.contains { newWindow in
+                    newWindow !== window && newWindow.isVisible && newWindow.title == "Disk Bridge 设置" &&
+                    newWindow.contentView!.subviews.compactMap { $0 as? NSTextField }.contains {
+                        $0.stringValue.contains(summary)
+                    }
+                }
+            }
+            if eject {
+                precondition(writable() && !item.isVisible)
+                performEject()
+                try await eventually("second eject did not finish") {
+                    attempts.removed.contains(alert.identifier) &&
+                    menu.items.contains { $0.title.contains("已安全推出") }
+                }
+                precondition(log.reports.isEmpty && attempts.alerts.count == 1 && !writable())
+            }
+            NSApp.windows.first { $0.title == "Disk Bridge 设置" && $0.isVisible }?.close()
+            precondition(tray.applicationShouldTerminate(NSApp) == .terminateNow)
+            print(multiple ? "PASS mixed NTFS and exFAT restore, sibling attribution and one notification" :
+                  eject ? "PASS controlled busy refusal, notification, hidden panel and successful retry" :
+                          "PASS canceled and changed native eject with no false app attribution")
+            return
         }
         let choices = menu.items.compactMap { $0.representedObject as? MenuAction }
         precondition(choices.contains(.quit) && choices.contains(.refresh))
@@ -183,6 +280,7 @@ import ServiceManagement
             })
             restored.close()
             precondition(tray.applicationShouldTerminate(NSApp) == .terminateNow)
+            precondition(attempts.alerts.isEmpty && log.reports.isEmpty)
             print("PASS simulated writer survived language changes, login-off, icon removal and panel close, then surfaced a late failure")
             return
         }
@@ -224,8 +322,29 @@ import ServiceManagement
         let output = FileHandle.standardOutput
         try output.write(contentsOf: Data("checking\t\nacquiring\t\nready\t/Volumes/Fixture\n".utf8))
         var input = pollfd(fd: STDIN_FILENO, events: Int16(POLLIN), revents: 0)
+        var requests = 0
         for _ in 0..<600 {
-            if poll(&input, 1, 20) != 0 { exit(2) }  // unexpected pause/eject or closed pipe
+            if poll(&input, 1, 20) != 0 {
+                var cmd: UInt8 = 0
+                guard read(STDIN_FILENO, &cmd, 1) == 1 else { exit(2) }
+                if cmd == 112 {
+                    try output.write(contentsOf: Data("verifying\t\npaused\t\n".utf8))
+                    return
+                }
+                guard cmd == 101 else { exit(2) }
+                if FileManager.default.fileExists(atPath: marker.deletingLastPathComponent()
+                    .appendingPathComponent("fail-eject-once").path) {
+                    try output.write(contentsOf: Data("verifying\t\nfailed\t5 final flush\n".utf8))
+                    exit(3)
+                }
+                requests += 1
+                if requests == 1 {
+                    try output.write(contentsOf: Data("busy\tin-use\n".utf8))
+                } else {
+                    try output.write(contentsOf: Data("verifying\t\nejected\t\n".utf8))
+                    return
+                }
+            }
             if FileManager.default.fileExists(atPath: marker.path) {
                 try output.write(contentsOf: Data("verifying\t\nfailed\t5 final verification\n".utf8))
                 exit(3)

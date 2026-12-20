@@ -113,6 +113,12 @@ private final class PanelButton: NSButton {
     private let width: CGFloat = 334
     private var model: QuickState?
     private var scroll: NSScrollView?
+    private var issueRows: [String: NSView] = [:]
+
+    func revealFailure(_ id: String) {
+        guard let row = issueRows[id] else { return }
+        row.scrollToVisible(row.bounds)
+    }
     private let trial: Bool
     private let icon: NSImage
     private let version: String
@@ -183,6 +189,7 @@ private final class PanelButton: NSButton {
         return h
     }
     private func devices(_ state: QuickState) -> CGFloat {
+        issueRows.removeAll()
         let language = state.language
         let content = Surface()
         let w = width - 28
@@ -236,6 +243,20 @@ private final class PanelButton: NSButton {
             var h: CGFloat = 66
             for message in [short ? nil : entry.status, entry.tip].compactMap({$0}) where !message.isEmpty {
                 h += wrapped(message, in: row, x: 15, y: h - 4, width: w - 30, color: .labelColor) + 10
+            }
+            if let report = entry.report {
+                issueRows[report.id.uuidString] = row
+                line(in: row, 15, h - 2, w - 30)
+                glyph("exclamationmark.triangle.fill", in: row,
+                      .init(x: 15, y: h + 9, width: 15, height: 15), color: .systemOrange)
+                text(language(.notEjected), in: row, .init(x: 37, y: h + 8, width: w - 140, height: 18),
+                     size: 12, weight: .semibold)
+                let stamp = text(report.clock, in: row, .init(x: w - 99, y: h + 8, width: 84, height: 18),
+                                 size: 11.5, color: .secondaryLabelColor)
+                stamp.font = .monospacedDigitSystemFont(ofSize: 11.5, weight: .regular)
+                stamp.alignment = .right
+                let detail = report.message(in: language)
+                h += wrapped(detail, in: row, x: 15, y: h + 31, width: w - 30, color: .labelColor) + 42
             }
             row.setFrameSize(.init(width: w, height: h))
             y += h
