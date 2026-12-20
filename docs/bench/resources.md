@@ -4,6 +4,18 @@
 
 ## Download and installed files
 
+We expanded the [build 51 packages](https://github.com/CroissanTTs/DiskBridge/releases/tag/v0.4.0-51). The new installer and updater deliver the same 18 files. Download only the package that matches your current installation.
+
+| Build 51 | Bytes | MiB |
+|---|---:|---:|
+| Installer download | 3,444,934 | 3.29 |
+| Update from public build 49 | 3,446,124 | 3.29 |
+| Uninstaller download | 6,869 | <0.01 |
+| Disk Bridge.app, including the volume worker | 2,743,500 | 2.62 |
+| DiskBridge Access.app | 1,565,122 | 1.49 |
+| Launch configuration | 697 | <0.01 |
+| Total installed files | 4,309,319 | 4.11 |
+
 We expanded the [build 49 installer](https://github.com/CroissanTTs/DiskBridge/releases/tag/v0.4.0) and checked all 13 files. File lengths are logical bytes. Filesystem allocation, package receipts and any later recovery logs are outside these totals.
 
 | Build 49 | Bytes | MiB |
@@ -18,7 +30,7 @@ The installer and installed files are separate measurements. Disk Bridge checks 
 
 ## Memory and CPU
 
-**These measurements cover earlier restricted builds.** The host was an M5 Mac with 16 GiB of memory on macOS 26.5.1. Build 49 still needs a matching runtime test.
+**These measurements cover earlier restricted builds.** The host was an M5 Mac with 16 GiB of memory on macOS 26.5.1. Builds 49 and 51 still need matching runtime tests.
 
 | Observation | Memory | CPU |
 |---|---:|---:|
@@ -34,10 +46,12 @@ The [CSV](direct-47-resources.csv) groups samples by the latest complete applica
 
 ## 简体中文
 
+**第 51 版**首次安装包和升级包均约 3.29 MiB，解包后 18 个文件合计 4.11 MiB。主程序含卷进程约 2.62 MiB，磁盘服务约 1.49 MiB。第 51 版尚未重测运行内存和 CPU 占用。
+
 **第 49 版**安装包 3.22 MiB，解包后 13 个文件合计 3.89 MiB。主程序含读写进程约 2.40 MiB，磁盘服务约 1.49 MiB。按文件长度统计，未计入安装收据、文件系统分配差异和后续恢复日志。5 GiB 是本机 APFS 可用空间要求。
 
 **第 48 版空闲实测**使用 M5 Mac、16 GiB 内存、macOS 26.5.1。2026 年 12 月 20 日未启用读写进程时，菜单栏程序 60 秒内的物理内存占用约 29.97 MiB，消耗约 1.36 毫秒 CPU 时间。磁盘服务在 13 次 `top` 采样中约为 2.5 MiB。短时采样无法推断长期续航。
 
 **第 47 版实盘测试**于 12 月 19 日采集了 592 个样本，约 15 分钟。读写进程的常驻内存中位数为 39.3 MiB，95 分位为 65.4 MiB，最高采样为 74.1 MiB。CPU 中位数为 39.6%，95 分位为 78.0%，最高采样为 102.1%。此处 100% 约为一个逻辑核心。未包含测试客户端、菜单栏、磁盘服务或内核开销。[按操作分组的数据](direct-47-resources.csv)依据采样时的应用事件归类，短操作可能未采到。
 
-上述指标来自不同版本、进程和计量方式，不能相加推断整机负载。第 49 版的实盘内存和 CPU 占用，以及其他前台应用同时运行时的响应速度，都需要另外测试。
+上述指标来自不同版本、进程和计量方式，不能相加推断整机负载。第 49、51 版的实盘内存和 CPU 占用，以及其他前台应用同时运行时的响应速度，都需要另外测试。

@@ -16,8 +16,8 @@ def check(ok, detail):
         raise ValueError(detail)
 
 
-def rows(folder, name, count):
-    path = folder / f"direct-{name}-20261219.csv"
+def rows(folder, name, count, date="20261219"):
+    path = folder / f"direct-{name}-{date}.csv"
     with path.open(encoding="utf-8-sig", newline="") as src:
         items = list(csv.DictReader(src))
     check(len(items) == count, f"Unexpected row count in {path.name}")
@@ -107,11 +107,18 @@ def validate(folder):
     check([(r["workers"], r["block_KiB"], r["aligned"]) for r in chosen] == [("6", "1024", "0")],
           "Unexpected queue result")
     models = rows(folder, "48-49-simulation", 8)
+    latest = rows(folder, "51-simulation", 4, "20261220")
+    check(all(r["build"] == "51" for r in latest), "Unexpected build in the build 51 simulation")
+    models.extend(latest)
+
     def signature(build):
-        return {tuple(v for k, v in r.items() if k != "build") for r in models if r["build"] == str(build)}
-    check(len(signature(48)) == 4 and signature(48) == signature(49), "Simulation counters changed")
+        return {tuple(sorted((k, v) for k, v in r.items() if k != "build"))
+                for r in models if r["build"] == str(build)}
+
+    check(len(signature(48)) == 4 and signature(48) == signature(49) == signature(51),
+          "Simulation counters changed")
     print("PASS 152 application timings, 64 overwrite segments, 24 paired results, 4 APFS repeats")
-    print("PASS 14 summary rows, selected queue and 4 matched model workloads (no device speed inferred)")
+    print("PASS 14 summary rows, selected queue and 4 matched model workloads in builds 48, 49 and 51 (no device speed inferred)")
     for case in ("large", "engineering"):
         rates = [float(builds[47][case, op]["wall_MB_s"]) for op in OPERATIONS]
         print("Build 47", case, "read / create / overwrite / read back (MB/s)", *(f"{x:.1f}" for x in rates))

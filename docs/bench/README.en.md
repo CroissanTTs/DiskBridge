@@ -1,8 +1,19 @@
 # Disk Bridge test results
 
-[Project overview](../../README.md) · [简体中文](README.md) · [Test archive](https://github.com/CroissanTTs/DiskBridge/releases/download/v0.4.0/DiskBridge-0.4.0-tests.zip) · [Comparison CSV](direct-comparison-20261219.csv) · [CPU and memory](resources.md)
+[Project overview](../../README.md) · [简体中文](README.md) · [Test archive](https://github.com/CroissanTTs/DiskBridge/releases/download/v0.4.0-51/DiskBridge-0.4.0-51-tests.zip) · [Comparison CSV](direct-comparison-20261219.csv) · [CPU and memory](resources.md)
 
-**Read the build number first.** Build 49 opens eligible volumes from the root. The physical SSD measurements below come from earlier builds limited to a test folder. All speeds are decimal MB/s. File sizes use binary MiB and GiB.
+**Read the build number first.** Builds 49 and 51 open eligible volumes from the root. The physical SSD measurements below come from earlier builds limited to a test folder. All speeds are decimal MB/s. File sizes use binary MiB and GiB.
+
+## Build 51
+
+[Verification checklist](direct-51-verification-20261220.csv) · [Simulation counters](direct-51-simulation-20261220.csv) · [Setup guide](../guide.en.md)
+
+On December 20, 2026, an Apple silicon Mac running macOS 26.5.1 passed 29 automated core and volume tests, eight NTFS image configurations, 15 packaging tests and 156 offscreen UI cases across English and both Chinese scripts. Some tests cover the same operations.
+
+- The installer, updater and remover passed 24 checks in temporary paths using simulated system services, receipts, ownership and login sessions. All 18 installed files matched across builds from source. Gatekeeper rejected the unsigned packages.
+- Two images with the same volume label used 512-byte and 4,096-byte sectors. A test client edited DOCX text, an XLSX cell and a PDF annotation in place and by temporary-file replacement. All 12 saves passed independent byte and format checks after reopening.
+- The volume worker matches the public build 49 binary byte for byte. Four simulated workloads produced the same counters as builds 48 and 49. We tested 64 GiB creation, overwrite, readback and interruption recovery for a single file and a 380-file project. A simulated partial commit left the last 16 MiB unchanged until retry. Keep independent backups.
+- A temporary volume mounted, unmounted and passed verification. macOS denied the command-line client network-volume access, so saves and busy-file checks through that mount were skipped. This run did not cover physical SSD performance, physical power loss, Windows, real office apps or installation and login on a second Mac.
 
 ## Build 49
 
@@ -58,12 +69,12 @@ Build 44 and native APFS used the same SSD in separate formatting passes. The ta
 
 ## Recalculate the figures
 
-At the root of the repository or the extracted [v0.4.0 test archive](https://github.com/CroissanTTs/DiskBridge/releases/download/v0.4.0/DiskBridge-0.4.0-tests.zip), run the following command with Python 3. It only reads local CSV files and needs no SSD or third-party modules.
+At the root of the repository or the extracted [build 51 test archive](https://github.com/CroissanTTs/DiskBridge/releases/download/v0.4.0-51/DiskBridge-0.4.0-51-tests.zip), run the following command with Python 3. It only reads local CSV files and needs no SSD or third-party modules.
 
 ```sh
 python3 -B tools/check_direct_results.py
 ```
 
-The script recomputes 152 application timings, 64 overwrite segments, 24 paired results, four APFS repeats, 14 summary rows, the selected queue and four matched simulations. It checks the published numbers. Original files, raw logs, device identifiers and private permissions are excluded from the archive. The [resource measurements](resources.md) were added to the repository after the release.
+The script recomputes 152 application timings, 64 overwrite segments, 24 paired results, four APFS repeats, 14 summary rows, the selected queue and four matched simulations. It checks the published numbers. Original files, raw logs, device identifiers and private permissions are excluded from the archive. The archive includes [resource measurements](resources.md) for earlier builds and the build 51 package sizes.
 
 [Earlier short-file tests](local-ntfs-20261219.csv) · [Historical measurements](../history.md) · [Full data index in Chinese](README.md)

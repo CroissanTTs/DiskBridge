@@ -1,0 +1,61 @@
+﻿scope,check,status,note
+CTest,layout_test,pass,正常整卷配置，6 路写入队列，未启用试验参数
+CTest,record_test,pass,正常整卷配置，6 路写入队列，未启用试验参数
+CTest,stage_test,pass,正常整卷配置，6 路写入队列，未启用试验参数
+CTest,edit_read_test,pass,正常整卷配置，6 路写入队列，未启用试验参数
+CTest,batch_test,pass,正常整卷配置，6 路写入队列，未启用试验参数
+CTest,channel_test,pass,正常整卷配置，6 路写入队列，未启用试验参数
+CTest,journal_limits_test,pass,正常整卷配置，6 路写入队列，未启用试验参数
+CTest,guarded_io_test,pass,正常整卷配置，6 路写入队列，未启用试验参数
+CTest,scatter_test,pass,正常整卷配置，6 路写入队列，未启用试验参数
+CTest,local_direct_whole,pass,正常整卷配置，6 路写入队列，未启用试验参数
+CTest,local_direct_policy,pass,正常整卷配置，6 路写入队列，未启用试验参数
+CTest,local_direct_lease,pass,正常整卷配置，6 路写入队列，未启用试验参数
+CTest,local_wide,pass,正常整卷配置，6 路写入队列，未启用试验参数
+CTest,local_collect,pass,正常整卷配置，6 路写入队列，未启用试验参数
+CTest,local_scorecard,pass,正常整卷配置，6 路写入队列，未启用试验参数
+CTest,local_wide_score,pass,正常整卷配置，6 路写入队列，未启用试验参数
+CTest,local_queue_score,pass,正常整卷配置，6 路写入队列，未启用试验参数
+CTest,local_retention,pass,正常整卷配置，6 路写入队列，未启用试验参数
+CTest,local_check,pass,正常整卷配置，6 路写入队列，未启用试验参数
+CTest,local_guards,pass,正常整卷配置，6 路写入队列，未启用试验参数
+CTest,local_subtree,pass,正常整卷配置，6 路写入队列，未启用试验参数
+CTest,local_durable,pass,正常整卷配置，6 路写入队列，未启用试验参数
+CTest,local_window,pass,正常整卷配置，6 路写入队列，未启用试验参数
+CTest,local_fences,pass,正常整卷配置，6 路写入队列，未启用试验参数
+CTest,local_workflow,pass,正常整卷配置，6 路写入队列，未启用试验参数
+CTest,local_replace_fault,pass,正常整卷配置，6 路写入队列，未启用试验参数
+CTest,local_wide_fault,pass,正常整卷配置，6 路写入队列，未启用试验参数
+CTest,local_cleanup_case,pass,正常整卷配置，6 路写入队列，未启用试验参数
+CTest,local_outcome,pass,正常整卷配置，6 路写入队列，未启用试验参数
+NTFS image,512-4096-empty,pass,"扇区和簇大小以字节为单位，1,100 次随机编辑和重开，独立读回与卷检查"
+NTFS image,512-4096-prefilled,pass,"扇区和簇大小以字节为单位，1,100 次随机编辑和重开，独立读回与卷检查"
+NTFS image,4096-4096-empty,pass,"扇区和簇大小以字节为单位，1,100 次随机编辑和重开，独立读回与卷检查"
+NTFS image,4096-4096-prefilled,pass,"扇区和簇大小以字节为单位，1,100 次随机编辑和重开，独立读回与卷检查"
+NTFS image,512-16384-empty,pass,"扇区和簇大小以字节为单位，1,100 次随机编辑和重开，独立读回与卷检查"
+NTFS image,512-16384-prefilled,pass,"扇区和簇大小以字节为单位，1,100 次随机编辑和重开，独立读回与卷检查"
+NTFS image,512-65536-empty,pass,"扇区和簇大小以字节为单位，1,100 次随机编辑和重开，独立读回与卷检查"
+NTFS image,512-65536-prefilled,pass,"扇区和簇大小以字节为单位，1,100 次随机编辑和重开，独立读回与卷检查"
+Additional checks,probe,pass,160 GiB 稀疏镜像检查和未授权回调拒写
+Additional checks,export,pass,"64 GiB 边界、溢出与 100,000 个句柄"
+Additional checks,peer,pass,XPC 身份及程序摘要匹配，拒绝错误摘要
+Additional checks,wide-small,pass,小文件及重开模拟
+Additional checks,wide-large,pass,64 GiB 单文件新写、覆写及逐字节读回
+Additional checks,wide-engineering,pass,64 GiB 工程共 380 个文件，新写、覆写及逐字节读回
+Additional checks,wide-recovery,pass,"中断模拟保留新写的 65,520 MiB 和旧尾部 16 MiB，重试并完整读回"
+Additional checks,wide-small-project-recovery,pass,64 MiB 工程中断、重试及读回
+Additional checks,wide-project-recovery,pass,64 GiB 工程替换中断、恢复及重试
+Additional checks,document,pass,两张镜像原位改写和替换 DOCX、XLSX、PDF，共 12 次保存，独立读回并解析。未使用办公应用
+Additional checks,mount-test,pass,临时 NTFS 镜像通过本机 NFSv3 挂载、正常卸载和核验
+Additional checks,audit,pass,18 个安装文件匹配，卷程序与公开第 49 版逐字节一致，已检查归档用户字段
+Additional checks,lifecycle,pass,24 项临时目录演练，真实文件摘要与签名检查，登录、服务和收据使用模拟数据
+Additional checks,final-suite,pass,15 项打包测试，含注销失败时停止卸载
+Additional checks,ui,pass,3 种语言、8 组系统偏好，156 个浅色和深色离屏界面用例
+Additional checks,background,pass,模拟切换界面语言、隐藏图标和关闭自启，写入进程保持运行，延迟失败告警可见
+Additional checks,final-results,pass,历史测速与配对计数复算
+macOS,mounted-app-save,skipped,macOS 拒绝命令行进程访问网络宗卷，跳过此入口的保存和占用检查
+macOS,Gatekeeper,rejected,安装包无 Developer ID 签名与 Apple 公证，系统安装预检拒绝
+Limits,SSD,not_run,第 51 版未重测外接盘持续速度及整卷接管
+Limits,Windows,not_run,第 51 版未验证 Windows 真机往返及办公应用实际保存
+Limits,physical-power-loss,not_run,物理断电
+Limits,clean-Mac,not_run,另一台 Mac 下载、安装、系统授权及实际注销登录

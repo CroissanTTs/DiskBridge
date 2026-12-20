@@ -2,50 +2,64 @@
 
 [English overview](../README.md) · [简体中文](NTFS-DIRECT.md) · [繁體中文](../README.zh-TW.md) · [日本語](../README.ja.md)
 
-This guide covers **v0.4.0, build 49**. The app and installer text is in Simplified Chinese. The exact labels below let you follow the setup without changing your Mac’s language.
+This guide covers **0.4.0 (51)** on Apple silicon. The app, installer and uninstaller support English, Simplified Chinese and Traditional Chinese. [Earlier setup guide for build 49](https://github.com/CroissanTTs/DiskBridge/blob/eb383329ccc47c803e8fe7d7611f153d0b882088/docs/guide.en.md)
 
-[Installer](https://github.com/CroissanTTs/DiskBridge/releases/download/v0.4.0/DiskBridge-0.4.0-49-mac-arm64.pkg) · [Matching uninstaller](https://github.com/CroissanTTs/DiskBridge/releases/download/v0.4.0/DiskBridge-0.4.0-49-mac-arm64-Remove.pkg) · [Checksums](https://github.com/CroissanTTs/DiskBridge/releases/download/v0.4.0/SHA256SUMS.txt) · [All release files](https://github.com/CroissanTTs/DiskBridge/releases/tag/v0.4.0)
+[New installation](https://github.com/CroissanTTs/DiskBridge/releases/download/v0.4.0-51/DiskBridge-0.4.0-51-mac-arm64.pkg) · [Update from build 49](https://github.com/CroissanTTs/DiskBridge/releases/download/v0.4.0-51/DiskBridge-0.4.0-51-mac-arm64-UPDATE.pkg) · [Uninstall build 51](https://github.com/CroissanTTs/DiskBridge/releases/download/v0.4.0-51/DiskBridge-0.4.0-51-mac-arm64-Remove.pkg) · [Checksums](https://github.com/CroissanTTs/DiskBridge/releases/download/v0.4.0-51/SHA256SUMS.txt) · [All release files](https://github.com/CroissanTTs/DiskBridge/releases/tag/v0.4.0-51)
 
 ## Before installing
 
-- Use an Apple silicon Mac running macOS 26.4 or later. The recovery log needs at least 5 GiB free on local APFS storage. The installed files total 3.89 MiB.
+- Use an Apple silicon Mac running macOS 26.4 or later. The recovery log needs at least 5 GiB free on local APFS storage. The installed files total 4.11 MiB.
 - Make an independent backup of important files. Use a test copy first. The recovery log protects individual transactions. An interrupted multi-step save can still leave part of a large file updated.
 - Use one NTFS driver at a time. The menu bar package includes the volume worker and the disk service. It needs no FSKit extension, personal development certificate or third-party NTFS driver.
-- Choose the installer ending in **`mac-arm64.pkg`**. The file ending in **`-Remove.pkg`** uninstalls the app. The installer refuses to overwrite an existing menu bar installation.
+- For a **new installation**, use `DiskBridge-0.4.0-51-mac-arm64.pkg`. If the public build 49 is already installed, follow the update steps below. Keep the matching `-Remove.pkg` for later.
 
 > [!WARNING]
 > The executables are ad hoc signed. The installer has no Developer ID signature or Apple notarization. The local Gatekeeper check returned `rejected` and `source=no usable signature`. A matching SHA-256 verifies file contents against the published checksum. It does not authenticate the publisher. Review [Apple’s guidance on opening apps](https://support.apple.com/en-us/102445). Stop if the package is reported damaged or malicious, your organization blocks it, or you cannot establish trust. Do not disable system protection.
 
+## Update from build 49
+
+1. Confirm **0.4.0 (49)** in the menu bar panel. Save and close all open files, safely eject your drives and quit Disk Bridge.
+2. Run the [build 49 update package](https://github.com/CroissanTTs/DiskBridge/releases/download/v0.4.0-51/DiskBridge-0.4.0-51-mac-arm64-UPDATE.pkg). It checks the earlier install receipt, files and ownership. It retires the old login agent only if it still matches. If the update refuses to proceed, keep the existing installation and check its version and origin. Do not delete system files by hand.
+3. Open Disk Bridge, review **Open at Login** and confirm the status of **Automatic NTFS Writes** before connecting important drives. Previously enabled whole-volume writes can resume on eligible drives. macOS may ask you to confirm DiskBridge Access again. If you see the setup window, follow the permission steps below.
+
 ## Set up access once
 
-1. Open the installer and follow the macOS prompts. The app goes in `/Applications/Disk Bridge.app`. It includes a user login agent and an on-demand disk access service. The installer’s success screen means the files were copied. Automatic writes still require in-app approval.
-2. Open **Disk Bridge**. Read the access notice and select **打开系统设置…** (Open System Settings). Open **Privacy & Security → Full Disk Access**. Grant access only to **DiskBridge Access**. The service needs direct access to the NTFS partition. This is a broad permission that also covers other protected files. [Apple’s privacy settings guide](https://support.apple.com/guide/mac-help/change-privacy-security-settings-mchl211c911f/mac)
-3. Missing from the list? Click **在访达中显示** (Show in Finder) and add `/Library/PrivilegedHelperTools/DiskBridge Access.app`. You can click **重新打开设置…** to return to Settings.
-4. Connect an eligible external NTFS data drive. Click **验证权限** (Verify Access) or **已开启，验证权限** (Already Enabled, Verify Access). This step checks access read-only. With no drive connected, choose **稍后设置** (Set Up Later). Resume from **打开菜单 → 继续设置磁盘权限…**.
-5. After verification, click **完成并启用** (Finish and Enable). This enables automatic writes for **every eligible external NTFS data volume** that passes the checks. If the drive changed during setup, verify the new connection again.
+1. Follow the macOS installer prompts. The app goes in `/Applications/Disk Bridge.app`. Disk Bridge requests login startup for the current user and includes an on-demand disk service. Finishing a new installation copies files. Automatic writing still needs your approval.
+2. Open **Disk Bridge**. Choose a language in the upper-right corner. Read the access notice and select **Open System Settings…**. Open **Privacy & Security → Full Disk Access**. Grant access only to **DiskBridge Access**. The service needs direct access to the NTFS partition. This is a broad permission that also covers other protected files. [Apple’s privacy settings guide](https://support.apple.com/guide/mac-help/change-privacy-security-settings-mchl211c911f/mac)
+3. Missing from the list? Click **Show in Finder** and add `/Library/PrivilegedHelperTools/DiskBridge Access.app`. You can click **Reopen Settings…** to return to Settings.
+4. Connect an eligible external NTFS data drive. Click **Verify Access**. This step checks access read-only. With no drive connected, choose **Set Up Later**. Resume from **Open Menu → Continue Disk Access Setup…**.
+5. After verification, click **Finish & Enable**. This enables automatic writes for **every eligible external NTFS data volume** that passes the checks. If the drive changed during setup, verify the new connection again.
 
-<img src="direct/setup-intro-light.png" width="410" alt="Access setup. The lower right button opens System Settings."> <img src="direct/setup-verified-dark.png" width="410" alt="After verification, the lower right button finishes setup and enables automatic writes.">
+<img src="direct/en/setup-intro-light.png" width="410" alt="Access setup. The lower right button opens System Settings."> <img src="direct/en/setup-verified-dark.png" width="410" alt="After verification, the lower right button finishes setup and enables automatic writes.">
+
+## Language and background settings
+
+Select the gear in the menu bar panel. **Language** takes effect immediately and preserves active volumes and warnings. **System Default** uses the first supported macOS preference at launch, with English as the fallback. macOS chooses the language of the installer and system permission prompts separately.
+
+**Open at Login**, **Show Menu Bar Icon** and **Automatic NTFS Writes** are independent. Turning off login startup leaves the current session active. Command-dragging the icon out of the menu bar hides it and keeps Disk Bridge running. To restore the icon or safely eject a drive, open Disk Bridge from Applications or Spotlight and use **Show Menu Bar Icon** or **Drive Menu**.
+
+<img src="direct/en/settings-normal-light.png" width="478" alt="The three independent switches and the language selector in Disk Bridge Settings">
 
 ## Open, save and eject
 
-Click the menu bar icon. Wait for **可读写** (Read & Write), then click the volume name. Finder opens at the root of the original NTFS volume. The drive can also appear under Locations in Finder. Whether it appears on the desktop depends on Finder settings.
+Click the menu bar icon. Wait for **Read & Write**, then click the volume name. Finder opens at the root of the original NTFS volume. The drive can also appear under Locations in Finder. Whether it appears on the desktop depends on Finder settings.
 
 For a first check, copy a small document to a test folder. Open the copy, edit it, save, close it and reopen it. After ejecting safely, reopen it on Windows if that is part of your workflow. Use copies of the file types and apps you rely on.
 
-Save and close files before clicking eject. If the disk has multiple partitions, close files on all of them. Wait for **已安全推出** before unplugging. Large transfers may need several minutes for verification. Quitting the app can restore the native read-only mount. Eject the physical drive before disconnecting it.
+Save and close files before clicking eject. If the disk has multiple partitions, close files on all of them. Wait for **Safely ejected** before unplugging. Large transfers may need several minutes for verification. Quitting the app can restore the native read-only mount. Eject the physical drive before disconnecting it.
 
 | App label | Meaning and action |
 |---|---|
-| 打开菜单 | Open the full menu. Right-clicking the icon also opens it. |
-| NTFS 自动写入 | Automatic writes. Turn it off **before** connecting a drive you want to keep read-only. |
-| 刷新设备 | Refresh the device list after closing busy files or fixing permissions. |
-| 正在检查 NTFS / 正在挂载 | Checking or mounting. Wait before editing. |
-| 可读写 | Ready for reads and writes. |
-| 未启用写入 / 只读 | Writes are disabled. Check the reason in the menu. |
-| 写入已停止 / 挂载意外中断，已切回只读 | A save may be incomplete. Stop editing the original. Preserve the recovery log and any separate copies. |
-| 正在核验，请勿拔盘 | Verifying writes. Leave the drive connected. |
-| 已卸载，未推出整盘 | Volume unmounted. Other partitions may still be in use. |
-| 已安全推出 | The disk was ejected and can be disconnected. |
+| Open Menu | Open the full menu. Right-clicking the icon also opens it. |
+| Automatic NTFS Writes | Automatic writes. Turn it off **before** connecting a drive you want to keep read-only. |
+| Refresh Drives | Refresh the device list after closing busy files or fixing permissions. |
+| Checking NTFS / Mounting | Checking or mounting. Wait before editing. |
+| Read & Write | Ready for reads and writes. |
+| Writes disabled / Read Only | Writes are disabled. Check the reason in the menu. |
+| Writes stopped / Mount interrupted | A save may be incomplete. Stop editing the original. Preserve the recovery log and any separate copies. |
+| Verifying writes. Keep the drive connected. | Verifying writes. Leave the drive connected. |
+| Volume unmounted. The drive is still connected. | Volume unmounted. Other partitions may still be in use. |
+| Safely ejected | The disk was ejected and can be disconnected. |
 
 ## Troubleshooting
 
@@ -59,11 +73,11 @@ Save and close files before clicking eject. If the disk has multiple partitions,
 
 ## Uninstall
 
-Safely eject every managed drive. Select **打开菜单 → 退出 Disk Bridge** (Quit Disk Bridge). Run the [matching removal package](https://github.com/CroissanTTs/DiskBridge/releases/download/v0.4.0/DiskBridge-0.4.0-49-mac-arm64-Remove.pkg). It checks installed files before removal. Preferences and local recovery records are retained.
+Safely eject every managed drive. Select **Open Menu → Quit Disk Bridge**. Run the [matching removal package](https://github.com/CroissanTTs/DiskBridge/releases/download/v0.4.0-51/DiskBridge-0.4.0-51-mac-arm64-Remove.pkg). The same removal package covers both install routes for build 51. It checks installed files before removal and requests login item removal for the signed-in user. If the icon is hidden, reopen the app and choose **Drive Menu**. Preferences and local recovery records are retained.
 
 ## Build from source
 
-Build 49 uses Swift 6, AppKit and C++20. Use a normal user account with a graphical login, Xcode command-line tools, CMake and Python 3. Check out [v0.4.0](https://github.com/CroissanTTs/DiskBridge/tree/v0.4.0) to reproduce this release. The following commands run from the repository root. They do not install a service or need a physical drive.
+Build 51 uses Swift 6, AppKit and C++20. Use a normal user account with a graphical login, Xcode command-line tools, CMake and Python 3. Check out [v0.4.0-51](https://github.com/CroissanTTs/DiskBridge/tree/v0.4.0-51) to reproduce this release. The following commands run from the repository root. They do not install a service or need a physical drive.
 
 ```sh
 python3 -B tools/test_direct_setup.py

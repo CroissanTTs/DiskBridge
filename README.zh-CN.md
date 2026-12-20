@@ -4,17 +4,31 @@
 
 **在 Mac 的访达中直接打开、编辑和保存外接 NTFS 硬盘上的文件。** 首次设置后，盘桥会自动检查新接入的硬盘。通过检查就能从卷的根目录使用原来的文件夹，无需逐盘选择或打开终端。
 
-[**下载 Apple 芯片 Mac 版**](https://github.com/CroissanTTs/DiskBridge/releases/download/v0.4.0/DiskBridge-0.4.0-49-mac-arm64.pkg) · [图文安装指南](docs/NTFS-DIRECT.md#安装与授权) · [发行说明](https://github.com/CroissanTTs/DiskBridge/releases/tag/v0.4.0) · [SHA-256](https://github.com/CroissanTTs/DiskBridge/releases/download/v0.4.0/SHA256SUMS.txt)
+[**首次安装**](https://github.com/CroissanTTs/DiskBridge/releases/download/v0.4.0-51/DiskBridge-0.4.0-51-mac-arm64.pkg) · [**从第 49 版升级**](https://github.com/CroissanTTs/DiskBridge/releases/download/v0.4.0-51/DiskBridge-0.4.0-51-mac-arm64-UPDATE.pkg) · [卸载](https://github.com/CroissanTTs/DiskBridge/releases/download/v0.4.0-51/DiskBridge-0.4.0-51-mac-arm64-Remove.pkg) · [安装指南](docs/NTFS-DIRECT.md#安装与授权) · [发行说明](https://github.com/CroissanTTs/DiskBridge/releases/tag/v0.4.0-51) · [SHA-256](https://github.com/CroissanTTs/DiskBridge/releases/download/v0.4.0-51/SHA256SUMS.txt)
 
-**v0.4.0 · 第 49 版** &nbsp; macOS 26.4 或更新版本 &nbsp; · &nbsp; 安装包 3.22 MiB &nbsp; · &nbsp; [MIT](LICENSE)
+**v0.4.0 · 第 51 版** &nbsp; Apple 芯片 Mac · macOS 26.4 或更新版本 &nbsp; · &nbsp; 安装包 3.29 MiB &nbsp; · &nbsp; [MIT](LICENSE)
 
 > [!IMPORTANT]
-> 公开下载的第 49 版使用简体中文。[第 51 版开发构建](docs/roadmap.md#简体中文)已加入繁体中文和英文。安装包没有 Developer ID 签名或 Apple 公证，本机 Gatekeeper 评估拒绝了该包。请核对来源并阅读 [Apple 安全说明](https://support.apple.com/zh-cn/102445)。**先独立备份重要文件**，建议用可恢复的副本试用。
+> 应用、安装器和卸载器均支持**简体中文、繁體中文和 English**。安装包没有 Developer ID 签名或 Apple 公证，本机 Gatekeeper 评估拒绝了该包。请核对来源并阅读 [Apple 安全说明](https://support.apple.com/zh-cn/102445)。**先独立备份重要文件**，建议用可恢复的副本试用。
+
+升级前先保存文件、安全推出硬盘并退出 Disk Bridge。升级包只接受原版公开第 49 版。请保留对应版本的卸载包。
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/direct/ready-dark.png">
   <img src="docs/direct/ready-light.png" width="334" alt="盘桥菜单栏面板显示 Data 已可读写，可暂停 NTFS 自动写入或安全推出">
 </picture>
+
+点击齿轮打开「设置 → 界面语言」，可随时切换。「登录时自动启动」「显示菜单栏图标」「NTFS 自动写入」可分别控制。按住 ⌘ 将图标拖出菜单栏后，应用仍在后台运行。从「应用程序」或 Spotlight 重新打开 Disk Bridge，可恢复图标或安全推出硬盘。
+
+<details>
+<summary>设置中可分别调整登录自启、菜单栏图标、NTFS 自动写入和界面语言</summary>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/direct/settings-normal-dark.png">
+  <img src="docs/direct/settings-normal-light.png" width="478" alt="设置中可分别调整登录自启、菜单栏图标、NTFS 自动写入和界面语言">
+</picture>
+
+</details>
 
 ## 从安装到安全推出
 
@@ -34,7 +48,7 @@
 
 ## 性能与验证范围
 
-**第 49 版**通过了 29 项自动测试和 8 组镜像检查。两张同名镜像验证了整卷编辑和卷间隔离，64 GiB 单文件和 380 文件工程通过模拟中断恢复及读回。系统拒绝测试进程访问网络宗卷，本轮未完成该入口的应用保存和占用复测。第 49 版尚未验证外接 SSD 持续速度、Windows 往返以及另一台 Mac 的全新安装。
+**第 51 版**通过 29 项核心与卷访问测试、8 组 NTFS 镜像检查、15 项打包测试和 156 个离屏界面用例。两张镜像中的 DOCX、XLSX、PDF 均通过原位修改和文件替换测试，64 GiB 写入、覆写和中断恢复模拟也已通过。macOS 拒绝命令行测试进程访问网络宗卷，因此未完成这个入口的应用保存和文件占用测试。本版未复测 SSD 速度、Windows 往返和另一台 Mac 上的全新安装。 [查看验证结果与未测范围](docs/bench/direct-51-verification-20261220.csv)
 
 **下表来自早期的受限测试版第 47 版。** 同一块 512.1 GB 外置 SSD，USB 10 Gb/s，每项一轮。单位为 MB/s，写入含同步和关闭。
 

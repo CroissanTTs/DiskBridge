@@ -8,6 +8,13 @@ For new installations, use the [latest Mac menu bar release](https://github.com/
 
 本页保留历次测试、旧文件工具及 FSKit 开发方案。首次使用请前往[当前菜单栏版](../README.zh-CN.md)。历史成绩仅适用于对应版本、硬件和工作量。
 
+## Disk Bridge 0.4.0
+
+- [Build 51](https://github.com/CroissanTTs/DiskBridge/releases/tag/v0.4.0-51) adds three interface languages, login controls and a hideable menu bar icon. Use the [upgrade guide](guide.en.md) if you have the original public build 49.
+- [Build 49](https://github.com/CroissanTTs/DiskBridge/releases/tag/v0.4.0) is the first public menu bar release. Use its own remover if uninstalling build 49. Its package archive metadata includes a local build account name. Build 51 removes this metadata. Previously released files remain unchanged.
+
+[第 51 版](NTFS-DIRECT.md)新增三语界面、登录自启和隐藏菜单栏图标。使用公开第 49 版时，可按[升级说明](NTFS-DIRECT.md#从第-49-版升级)更新。如需直接卸载旧版，请使用[第 49 版发布页](https://github.com/CroissanTTs/DiskBridge/releases/tag/v0.4.0)的配套卸载包。第 49 版安装归档含构建账号短名，第 51 版已移除此字段。历史发布文件保持原样。
+
 ## 外置 SSD 实测
 
 ### Disk Bridge 菜单栏版 · 64 GiB 实盘测试
