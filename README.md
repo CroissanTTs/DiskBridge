@@ -4,14 +4,14 @@
 
 **Open, edit and save files on external NTFS drives in Finder.** After setup, Disk Bridge checks each drive when you plug it in. Eligible data volumes open from the root, so you can work in existing folders without copying files to your Mac first.
 
-[**New installation**](https://github.com/CroissanTTs/DiskBridge/releases/download/v0.4.0-51/DiskBridge-0.4.0-51-mac-arm64.pkg) · [**Update from build 49**](https://github.com/CroissanTTs/DiskBridge/releases/download/v0.4.0-51/DiskBridge-0.4.0-51-mac-arm64-UPDATE.pkg) · [Uninstall](https://github.com/CroissanTTs/DiskBridge/releases/download/v0.4.0-51/DiskBridge-0.4.0-51-mac-arm64-Remove.pkg) · [Setup guide](docs/guide.en.md) · [Release notes](https://github.com/CroissanTTs/DiskBridge/releases/tag/v0.4.0-51) · [SHA-256](https://github.com/CroissanTTs/DiskBridge/releases/download/v0.4.0-51/SHA256SUMS.txt)
+[**New installation**](https://github.com/CroissanTTs/DiskBridge/releases/download/v0.4.0-52/DiskBridge-0.4.0-52-mac-arm64.pkg) · [**Update from build 51**](https://github.com/CroissanTTs/DiskBridge/releases/download/v0.4.0-52/DiskBridge-0.4.0-52-mac-arm64-UPDATE.pkg) · [Uninstall](https://github.com/CroissanTTs/DiskBridge/releases/download/v0.4.0-52/DiskBridge-0.4.0-52-mac-arm64-Remove.pkg) · [Setup guide](docs/guide.en.md) · [Release notes](https://github.com/CroissanTTs/DiskBridge/releases/tag/v0.4.0-52) · [SHA-256](https://github.com/CroissanTTs/DiskBridge/releases/download/v0.4.0-52/SHA256SUMS.txt)
 
-**v0.4.0 · build 51** &nbsp; Mac with Apple silicon · macOS 26.4+ &nbsp; · &nbsp; 3.29 MiB installer &nbsp; · &nbsp; [MIT](LICENSE)
+**v0.4.0 · build 52** &nbsp; Mac with Apple silicon · macOS 26.4+ &nbsp; · &nbsp; 3.34 MiB installer &nbsp; · &nbsp; [MIT](LICENSE)
 
 > [!IMPORTANT]
 > The app, installer and uninstaller support **English, Simplified Chinese and Traditional Chinese**. The installer has no Developer ID signature or Apple notarization. Gatekeeper rejected it in our test. Review [Apple’s guidance](https://support.apple.com/en-us/102445) before installing. **Back up important files separately** and try a disposable copy first.
 
-Before updating, save your files, safely eject all drives and quit Disk Bridge. The update checks for the original public build 49. Keep the matching uninstaller.
+Before updating, save your files, safely eject all drives and quit Disk Bridge. The update checks for the original public build 51. Keep the matching uninstaller. For build 49, first use the [build 51 updater](https://github.com/CroissanTTs/DiskBridge/releases/tag/v0.4.0-51).
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/direct/en/ready-dark.png">
@@ -26,6 +26,18 @@ Open **Settings → Language** to switch languages. **Open at Login**, **Show Me
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/direct/en/settings-normal-dark.png">
   <img src="docs/direct/en/settings-normal-light.png" width="478" alt="Settings for startup, menu bar visibility, automatic writes and language">
+</picture>
+
+</details>
+
+**If a drive won’t eject**, Disk Bridge can show which app is using it. A local notification suggests what to do, and the drive panel shows the time of the failed attempt. [How it works](docs/guide.en.md#when-eject-fails)
+
+<details>
+<summary>Preview the failed eject panel</summary>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/direct/en/eject-in-use-dark.png">
+  <img src="docs/direct/en/eject-in-use-light.png" width="334" alt="Example showing Data still mounted at 14:32:08 with WPS Office using it">
 </picture>
 
 </details>
@@ -48,7 +60,7 @@ The mount runs over a private socket on your Mac. macOS treats it as a network v
 
 ## Performance and test coverage
 
-**Build 51** passed 29 core and volume tests, 8 NTFS image configurations, 15 packaging tests and 156 offscreen UI checks. DOCX, XLSX and PDF files passed in-place edits and replacement tests on two images. We also verified simulated 64 GiB writes, overwrites and recovery. macOS denied the command-line test access to the mounted network volume. App-level saves on that mount, Windows round trips, physical SSD performance and installation on a second Mac remain unverified for this build. [Test details and limits](docs/bench/direct-51-verification-20261220.csv)
+**Build 52** passed 29 core and volume tests, 15 packaging tests and 174 offscreen UI cases. A separate process held a file open on a temporary HFS+ image. Disk Bridge identified the process, and the image ejected after the file closed. Notification delivery was simulated. Live banners and busy files through the NTFS mount still need verification. SSD speeds were not remeasured. [Test checklist](docs/bench/direct-52-verification-20261220.csv)
 
 **Earlier SSD results from restricted build 47** on a 512.1 GB external SSD over USB 10 Gb/s. One run per workload. Rates are decimal MB/s and include sync and close for writes.
 

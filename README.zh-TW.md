@@ -4,14 +4,14 @@
 
 **直接在 Mac 的 Finder 開啟、編輯及儲存外接 NTFS 硬碟上的檔案。** 完成首次設定後，Disk Bridge 會自動檢查新接上的硬碟。通過檢查後，就能從卷宗的根目錄存取原有資料夾，無須每次指定硬碟或開啟「終端機」。
 
-[**首次安裝**](https://github.com/CroissanTTs/DiskBridge/releases/download/v0.4.0-51/DiskBridge-0.4.0-51-mac-arm64.pkg) · [**從組建 49 更新**](https://github.com/CroissanTTs/DiskBridge/releases/download/v0.4.0-51/DiskBridge-0.4.0-51-mac-arm64-UPDATE.pkg) · [移除程式](https://github.com/CroissanTTs/DiskBridge/releases/download/v0.4.0-51/DiskBridge-0.4.0-51-mac-arm64-Remove.pkg) · [設定指南](#首次設定) · [版本說明](https://github.com/CroissanTTs/DiskBridge/releases/tag/v0.4.0-51) · [SHA-256](https://github.com/CroissanTTs/DiskBridge/releases/download/v0.4.0-51/SHA256SUMS.txt)
+[**首次安裝**](https://github.com/CroissanTTs/DiskBridge/releases/download/v0.4.0-52/DiskBridge-0.4.0-52-mac-arm64.pkg) · [**從組建 51 更新**](https://github.com/CroissanTTs/DiskBridge/releases/download/v0.4.0-52/DiskBridge-0.4.0-52-mac-arm64-UPDATE.pkg) · [移除程式](https://github.com/CroissanTTs/DiskBridge/releases/download/v0.4.0-52/DiskBridge-0.4.0-52-mac-arm64-Remove.pkg) · [設定指南](#首次設定) · [版本說明](https://github.com/CroissanTTs/DiskBridge/releases/tag/v0.4.0-52) · [SHA-256](https://github.com/CroissanTTs/DiskBridge/releases/download/v0.4.0-52/SHA256SUMS.txt)
 
-**v0.4.0 · 組建 51** &nbsp; Apple 晶片 Mac · macOS 26.4 或以上版本 &nbsp; · &nbsp; 安裝檔 3.29 MiB &nbsp; · &nbsp; [MIT](LICENSE)
+**v0.4.0 · 組建 52** &nbsp; Apple 晶片 Mac · macOS 26.4 或以上版本 &nbsp; · &nbsp; 安裝檔 3.34 MiB &nbsp; · &nbsp; [MIT](LICENSE)
 
 > [!IMPORTANT]
 > App、安裝程式和移除程式皆支援**繁體中文、簡體中文與英文**。安裝套件沒有 Developer ID 簽章，也未經 Apple 公證。在本機測試時，Gatekeeper 拒絕了這個套件。請確認來源並參閱 [Apple 的安全說明](https://support.apple.com/zh-tw/102445)。請先將重要檔案備份至另一個裝置，再用可還原的副本測試。
 
-更新前先儲存檔案、安全退出磁碟並結束 Disk Bridge。更新套件僅適用於未經修改的公開組建 49。請保留相符版本的移除程式。
+更新前先儲存檔案、安全退出磁碟並結束 Disk Bridge。更新套件僅適用於未經修改的公開組建 51。請保留相符版本的移除程式。 使用組建 49 時，請先透過[組建 51 的更新套件](https://github.com/CroissanTTs/DiskBridge/releases/tag/v0.4.0-51)更新。
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/direct/zh-Hant/ready-dark.png">
@@ -26,6 +26,18 @@
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/direct/zh-Hant/settings-normal-dark.png">
   <img src="docs/direct/zh-Hant/settings-normal-light.png" width="478" alt="設定畫面提供登入時啟動、選單列圖像、NTFS 自動寫入和介面語言">
+</picture>
+
+</details>
+
+**無法退出磁碟時**，本機通知會說明原因和下一步。若能辨識使用中的 App，通知與面板都會顯示 App 名稱。面板另列出失敗時間。通知不含檔名或路徑。按一下通知可查看詳情。若未允許通知，仍可從面板查看。
+
+<details>
+<summary>查看退出失敗的面板範例</summary>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/direct/zh-Hant/eject-in-use-dark.png">
+  <img src="docs/direct/zh-Hant/eject-in-use-light.png" width="334" alt="Data 在 14:32:08 退出失敗，WPS Office 當時正在使用磁碟">
 </picture>
 
 </details>
@@ -49,6 +61,7 @@
 
 | 畫面顯示 | 建議操作 |
 |---|---|
+| 「退出失敗」 | 儲存並關閉正在使用此磁碟的檔案，再從盤橋重試。若無法辨識 App，請檢查所有分割區。請勿直接拔除。 |
 | 「未啟用寫入」或「唯讀」 | 查看原因，檢查可用空間、權限與其他 NTFS 驅動程式。Windows 系統碟、休眠中或狀態異常的卷宗會維持保護。 |
 | 「已停止寫入」 | 停止覆寫，保留原始檔、可用副本與復原記錄。復原記錄無法取代版本備份。 |
 | 「正在驗證，請勿拔除磁碟」 | 關閉檔案並等待。大量寫入後可能需要幾分鐘。看到「已安全退出」才可拔除。 |
@@ -59,7 +72,7 @@
 
 ## 效能與測試範圍
 
-**組建 51** 通過 29 項核心與卷宗測試、8 組 NTFS 映像檔檢查、15 項封裝測試及 156 個離屏介面測試。兩個映像檔中的 DOCX、XLSX、PDF 均通過原地修改及取代測試，也已模擬 64 GiB 寫入、覆寫及中斷復原。macOS 拒絕命令列測試程式存取網路卷宗，因此尚未驗證透過此入口儲存檔案及檔案使用中的行為。本版未重測外接 SSD 速度、Windows 往返或在另一台 Mac 全新安裝。 [檢視驗證結果與限制](docs/bench/direct-51-verification-20261220.csv)
+**組建 52** 通過 29 項核心與卷宗測試、15 項封裝測試及 174 個離屏介面測試。在暫存 HFS+ 映像檔上，盤橋辨識出開啟檔案的程序，關閉檔案後即可正常退出。通知傳送採用模擬介面。實際系統橫幅及 NTFS 掛載後的檔案占用仍待驗證。本版未重新測量外接 SSD 速度。[逐項驗證](docs/bench/direct-52-verification-20261220.csv)
 
 下表來自**較早的受限組建 47**。使用 512.1 GB 外接 SSD 及 USB 10 Gb/s，每項測試一次，寫入含同步及關閉，單位為 MB/s。
 

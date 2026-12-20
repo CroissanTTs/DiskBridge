@@ -2,21 +2,23 @@
 
 [English setup guide](guide.en.md) · [简体中文首页](../README.zh-CN.md) · [繁體中文](../README.zh-TW.md) · [日本語](../README.ja.md)
 
-**0.4.0（51）支持简体中文、繁體中文和 English。** 适用于 Apple 芯片 Mac，最低 macOS 26.4。首次完成设置后，符合条件的外接 NTFS 数据卷可在访达直接读写。无需单独选择硬盘、安装旧 FSKit 扩展或使用个人开发证书。
+**0.4.0（52）支持简体中文、繁體中文和 English。** 适用于 Apple 芯片 Mac，最低 macOS 26.4。首次完成设置后，符合条件的外接 NTFS 数据卷可在访达直接读写。无需单独选择硬盘、安装旧 FSKit 扩展或使用个人开发证书。
 
-[首次安装](https://github.com/CroissanTTs/DiskBridge/releases/download/v0.4.0-51/DiskBridge-0.4.0-51-mac-arm64.pkg) · [从第 49 版升级](https://github.com/CroissanTTs/DiskBridge/releases/download/v0.4.0-51/DiskBridge-0.4.0-51-mac-arm64-UPDATE.pkg) · [第 51 版卸载包](https://github.com/CroissanTTs/DiskBridge/releases/download/v0.4.0-51/DiskBridge-0.4.0-51-mac-arm64-Remove.pkg) · [校验清单](https://github.com/CroissanTTs/DiskBridge/releases/download/v0.4.0-51/SHA256SUMS.txt) · [本版验证](#第-51-版验证) · [测试数据](bench/README.md)
+[首次安装](https://github.com/CroissanTTs/DiskBridge/releases/download/v0.4.0-52/DiskBridge-0.4.0-52-mac-arm64.pkg) · [从第 51 版升级](https://github.com/CroissanTTs/DiskBridge/releases/download/v0.4.0-52/DiskBridge-0.4.0-52-mac-arm64-UPDATE.pkg) · [第 52 版卸载包](https://github.com/CroissanTTs/DiskBridge/releases/download/v0.4.0-52/DiskBridge-0.4.0-52-mac-arm64-Remove.pkg) · [校验清单](https://github.com/CroissanTTs/DiskBridge/releases/download/v0.4.0-52/SHA256SUMS.txt) · [本版验证](#第-52-版验证) · [测试数据](bench/README.md)
 
-## 从第 49 版升级
+## 从第 51 版升级
 
-1. 在菜单栏面板确认当前为公开版 0.4.0（49）。先保存并关闭文档，正常推出硬盘，退出 Disk Bridge。
-2. 仅在原版第 49 版上使用 [UPDATE 升级包](https://github.com/CroissanTTs/DiskBridge/releases/download/v0.4.0-51/DiskBridge-0.4.0-51-mac-arm64-UPDATE.pkg)。它核对安装收据、文件摘要和所有者，仅移除已核对的旧登录项。若升级被拒，请保留现有文件，先核对版本及来源。首次安装包不会覆盖旧版。
+本次升级包只支持原版公开第 51 版。若仍使用第 49 版，请先按[上个版本的升级说明](https://github.com/CroissanTTs/DiskBridge/blob/v0.4.0-51/docs/NTFS-DIRECT.md#从第-49-版升级)更新到第 51 版，确认可用后再继续。
+
+1. 在菜单栏面板确认当前为公开版 0.4.0（51）。先保存并关闭文档，正常推出硬盘，退出 Disk Bridge。
+2. 仅在原版第 51 版上使用 [UPDATE 升级包](https://github.com/CroissanTTs/DiskBridge/releases/download/v0.4.0-52/DiskBridge-0.4.0-52-mac-arm64-UPDATE.pkg)。它核对安装收据、文件摘要和所有者。若升级被拒，请保留现有文件，先核对版本及来源。首次安装包不会覆盖旧版。
 3. 升级后检查「登录时自动启动」和「NTFS 自动写入」。原有整卷授权可能继续生效，请先用测试副本验证。系统可能要求重新确认 DiskBridge Access。若出现授权界面，按下方步骤操作。
 
 ## 安装与授权
 
 请先为重要文件准备独立备份，尤其在首次试用或换用不熟悉的硬盘时。公开包里的可执行文件采用 ad hoc 封装。安装器没有 Developer ID 签名，未经过 Apple 公证。本机 Gatekeeper 安装策略评估返回 `rejected` 和 `source=no usable signature`。从互联网下载后，macOS 可能阻止打开。请核对来源和 SHA-256。仅当已确认包可信且系统允许时，可按 [Apple 的说明](https://support.apple.com/zh-cn/102445)使用「隐私与安全性」中的「仍要打开」。若提示文件损坏、含恶意软件或被管理策略禁止，请停止安装。无需关闭系统安全保护。
 
-1. 首次安装使用 `DiskBridge-0.4.0-51-mac-arm64.pkg`。按系统提示确认管理员授权。程序包含菜单栏应用和按需启动的磁盘服务。请为本机 APFS 恢复日志保留至少 5 GiB 可用空间，避免多个驱动同时接管一个卷。
+1. 首次安装使用 `DiskBridge-0.4.0-52-mac-arm64.pkg`。按系统提示确认管理员授权。程序包含菜单栏应用和按需启动的磁盘服务。请为本机 APFS 恢复日志保留至少 5 GiB 可用空间，避免多个驱动同时接管一个卷。
 2. 安装器完成复制后，在 **Disk Bridge** 窗口右上角选择语言并阅读权限说明。只有点击「打开系统设置」才会前往「隐私与安全性 → 完全磁盘访问权限」。磁盘服务需要直接打开 NTFS 分区。这项系统权限还允许访问其他受保护文件，请仅授予可信来源的 **DiskBridge Access**。[Apple 隐私与安全性设置说明](https://support.apple.com/zh-cn/guide/mac-help/mchl211c911f/mac)
 3. 若列表没有该服务，点击「在访达中显示」，再将 `/Library/PrivilegedHelperTools/DiskBridge Access.app` 添加到列表。主程序、旧文件工具和测速程序均不需要此权限。
 4. 接入外接 NTFS 数据盘，返回 Disk Bridge 点「验证权限」。已授权时可以直接点「已开启，验证权限」。服务会尝试以只读方式打开符合条件的分区。未连接时等待接入，失败时可点「重新打开设置」并再次验证。关闭窗口会保留未完成状态，之后可从菜单继续。
@@ -30,7 +32,7 @@
 
 点击菜单栏面板的齿轮。默认「跟随系统」，启动时按 Mac 首选语言顺序匹配。没有支持的语言时使用英文。手动选择后立即生效，下次启动保留。切换时不会重新挂载卷或清除写入警告。
 
-「登录时自动启动」「显示菜单栏图标」「NTFS 自动写入」独立生效。按住 ⌘ 拖出图标会让应用继续在后台运行。从「应用程序」或 Spotlight 重新打开 Disk Bridge，即可恢复图标，或通过「硬盘菜单」安全推出和退出。新装和从第 49 版升级的用户共用第 51 版卸载包。
+「登录时自动启动」「显示菜单栏图标」「NTFS 自动写入」独立生效。按住 ⌘ 拖出图标会让应用继续在后台运行。从「应用程序」或 Spotlight 重新打开 Disk Bridge，即可恢复图标，或通过「硬盘菜单」安全推出和退出。新装和从第 51 版升级的用户共用第 52 版卸载包。
 
 <img src="direct/settings-normal-light.png" width="478" alt="盘桥设置，登录、图标和自动写入三个开关及界面语言选择器">
 
@@ -43,6 +45,17 @@
 
 从第 43 版起，界面使用原生弹出面板。左键查看卷名、格式、分区容量和读写状态，点击「打开菜单」或右键点击图标查看完整命令。APFS 多卷共享空间，面板不把整块容器容量重复列在各个卷上。刷新设备列表失败时，之前显示的挂载信息标记为「待刷新」，保留核验和恢复提示。
 
+### 推出失败时怎么办
+
+从盘桥确认推出后，如果没有成功，打开面板查看对应硬盘下的时间和原因。图中为模拟示例。若 WPS Office 正在使用硬盘，请先保存并关闭相关文档。同一块盘有多个分区时，请检查其他分区后再从盘桥重试。看到「已安全推出」再拔线。若出现写入核验失败，先保留原件、备份和恢复日志，停止继续覆盖。
+
+<img src="direct/eject-in-use-light.png" width="334" alt="推出失败示例，Data 在 14:32:08 被 WPS Office 占用">
+
+- 首次需要发出提醒时才申请通知权限。点击通知可打开相应硬盘的面板。菜单栏图标已隐藏时会打开设置。拒绝通知后仍可查看面板。
+- 通知可显示卷名和最多两个应用名，更多应用用 `+数量` 表示。不会显示文档名或路径。若不希望旁人从锁屏看到这些信息，可以调整 [macOS 通知预览](https://support.apple.com/zh-cn/guide/mac-help/mh40583/mac)。
+- 仅在失败后查找当前用户在该卷上的打开记录。查不到应用时会明确说明，不会强退应用或强制卸载。面板只保留本次连接的最近一次失败，确认重试、成功推出或连接结束时清除。
+- 访达自行拦截的推出请求可能不会传给盘桥。需要诊断时，请从盘桥发起安全推出。
+
 ### 自动接管与保护范围
 
 - 自动接管对象为 macOS 已经原生只读挂载的外接 NTFS 数据分区。需满足 GPT 或 MBR 分区、外部 USB、Thunderbolt 或 PCI-Express 连接、介质可写等条件。没有卷名白名单。多个同名卷按接入实例区分，卷名只用作显示和安全的挂载目录名。
@@ -50,6 +63,18 @@
 - 只支持可安全解析和更新的普通文件与目录。内置卷、系统卷、硬件写保护、其他驱动接管、分区身份变化、无分区表的裸卷、锁定的加密卷或无法校验的布局均不接管。压缩、重解析点、复杂链接和非常规属性等可能导致按文件或按卷拒写。保留 NTFS 内部元数据保护。
 - 首次检查只读。正式接管要先正常卸载系统只读卷，独占同一分区并再次检查。若系统短暂占用，程序最多自动重试一次正常卸载。若持续占用，请先关闭相关文件再点「刷新设备」。写入或校验失败时，请保留另一份副本和本机恢复记录，避免反复覆盖。
 - 数据仍在外接盘。本机入口使用 Unix 域套接字，不开放 TCP 或 UDP 服务。断开前需核验已提交数据，大文件可能耗时数分钟。恢复日志保护事务，不提供文件历史版本。用户备份及恢复功能见[独立文件工具](history.md#独立文件工具)。
+
+## 第 52 版验证
+
+2026 年 12 月 20 日，Apple 芯片 Mac，macOS 26.5.1。[逐项结果与未测范围](bench/direct-52-verification-20261220.csv) · [安装体积](bench/resources.md#简体中文)
+
+| 范围 | 结果 |
+|---|---|
+| 推出诊断 | 临时 HFS+ 镜像上，独立进程打开文件后系统拒绝正常卸载。拒绝前后两次识别分别耗时 47 ms 和 42 ms。关闭后正常卸载。两次采样只代表这次实验。 |
+| 通知与面板 | 模拟通知授权、拒绝、提交失败、点击、超时、同名换盘、多个分区和重试。确认过期通知不会再次提交，写入核验失败不会被当作文件占用。 |
+| 自动回归 | 29 项核心与卷访问测试、15 项打包检查和 174 个三语深浅色界面用例通过。临时目录内完成 22 项安装、升级及卸载脚本检查，系统服务使用模拟数据。 |
+| 公开包 | 新装和从公开第 51 版升级所得的 18 个文件相同，从发布源码重新构建后再次匹配。安装包没有 Developer ID 签名，本机 Gatekeeper 预检拒绝。 |
+| 仍待实测 | NTFS 镜像已完成私有挂载、正常卸载和核验。macOS 拒绝命令行客户端访问网络宗卷，未能实测此入口打开文件后的占用。实际通知横幅、办公应用、外接 SSD 性能、Windows 往返和另一台 Mac 安装仍待测试。 |
 
 ## 第 51 版验证
 

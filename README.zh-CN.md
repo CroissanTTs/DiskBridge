@@ -4,14 +4,14 @@
 
 **在 Mac 的访达中直接打开、编辑和保存外接 NTFS 硬盘上的文件。** 首次设置后，盘桥会自动检查新接入的硬盘。通过检查就能从卷的根目录使用原来的文件夹，无需逐盘选择或打开终端。
 
-[**首次安装**](https://github.com/CroissanTTs/DiskBridge/releases/download/v0.4.0-51/DiskBridge-0.4.0-51-mac-arm64.pkg) · [**从第 49 版升级**](https://github.com/CroissanTTs/DiskBridge/releases/download/v0.4.0-51/DiskBridge-0.4.0-51-mac-arm64-UPDATE.pkg) · [卸载](https://github.com/CroissanTTs/DiskBridge/releases/download/v0.4.0-51/DiskBridge-0.4.0-51-mac-arm64-Remove.pkg) · [安装指南](docs/NTFS-DIRECT.md#安装与授权) · [发行说明](https://github.com/CroissanTTs/DiskBridge/releases/tag/v0.4.0-51) · [SHA-256](https://github.com/CroissanTTs/DiskBridge/releases/download/v0.4.0-51/SHA256SUMS.txt)
+[**首次安装**](https://github.com/CroissanTTs/DiskBridge/releases/download/v0.4.0-52/DiskBridge-0.4.0-52-mac-arm64.pkg) · [**从第 51 版升级**](https://github.com/CroissanTTs/DiskBridge/releases/download/v0.4.0-52/DiskBridge-0.4.0-52-mac-arm64-UPDATE.pkg) · [卸载](https://github.com/CroissanTTs/DiskBridge/releases/download/v0.4.0-52/DiskBridge-0.4.0-52-mac-arm64-Remove.pkg) · [安装指南](docs/NTFS-DIRECT.md#安装与授权) · [发行说明](https://github.com/CroissanTTs/DiskBridge/releases/tag/v0.4.0-52) · [SHA-256](https://github.com/CroissanTTs/DiskBridge/releases/download/v0.4.0-52/SHA256SUMS.txt)
 
-**v0.4.0 · 第 51 版** &nbsp; Apple 芯片 Mac · macOS 26.4 或更新版本 &nbsp; · &nbsp; 安装包 3.29 MiB &nbsp; · &nbsp; [MIT](LICENSE)
+**v0.4.0 · 第 52 版** &nbsp; Apple 芯片 Mac · macOS 26.4 或更新版本 &nbsp; · &nbsp; 安装包 3.34 MiB &nbsp; · &nbsp; [MIT](LICENSE)
 
 > [!IMPORTANT]
 > 应用、安装器和卸载器均支持**简体中文、繁體中文和 English**。安装包没有 Developer ID 签名或 Apple 公证，本机 Gatekeeper 评估拒绝了该包。请核对来源并阅读 [Apple 安全说明](https://support.apple.com/zh-cn/102445)。**先独立备份重要文件**，建议用可恢复的副本试用。
 
-升级前先保存文件、安全推出硬盘并退出 Disk Bridge。升级包只接受原版公开第 49 版。请保留对应版本的卸载包。
+升级前先保存文件、安全推出硬盘并退出 Disk Bridge。升级包只接受原版公开第 51 版。请保留对应版本的卸载包。 仍在使用第 49 版时，请先用[第 51 版升级包](https://github.com/CroissanTTs/DiskBridge/releases/tag/v0.4.0-51)更新。
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/direct/ready-dark.png">
@@ -26,6 +26,18 @@
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/direct/settings-normal-dark.png">
   <img src="docs/direct/settings-normal-light.png" width="478" alt="设置中可分别调整登录自启、菜单栏图标、NTFS 自动写入和界面语言">
+</picture>
+
+</details>
+
+**推出失败时**，盘桥会在本机通知里提示原因和下一步。能识别占用应用时，通知和面板都显示应用名。面板还会记录失败时间。提示不含文件名或路径。[查看使用说明](docs/NTFS-DIRECT.md#推出失败时怎么办)
+
+<details>
+<summary>查看推出失败的面板示例</summary>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/direct/eject-in-use-dark.png">
+  <img src="docs/direct/eject-in-use-light.png" width="334" alt="Data 在 14:32:08 推出失败，WPS Office 当时正在使用该盘">
 </picture>
 
 </details>
@@ -48,7 +60,7 @@
 
 ## 性能与验证范围
 
-**第 51 版**通过 29 项核心与卷访问测试、8 组 NTFS 镜像检查、15 项打包测试和 156 个离屏界面用例。两张镜像中的 DOCX、XLSX、PDF 均通过原位修改和文件替换测试，64 GiB 写入、覆写和中断恢复模拟也已通过。macOS 拒绝命令行测试进程访问网络宗卷，因此未完成这个入口的应用保存和文件占用测试。本版未复测 SSD 速度、Windows 往返和另一台 Mac 上的全新安装。 [查看验证结果与未测范围](docs/bench/direct-51-verification-20261220.csv)
+**第 52 版**通过 29 项核心与卷访问测试、15 项打包测试和 174 个离屏界面用例。在临时 HFS+ 镜像上，盘桥识别出持有文件的进程，关闭文件后正常推出。通知使用模拟发送接口。真实系统横幅和 NTFS 挂载入口的文件占用仍待验证，本版未复测外接 SSD 速度。[逐项验证记录](docs/bench/direct-52-verification-20261220.csv)
 
 **下表来自早期的受限测试版第 47 版。** 同一块 512.1 GB 外置 SSD，USB 10 Gb/s，每项一轮。单位为 MB/s，写入含同步和关闭。
 

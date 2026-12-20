@@ -1,8 +1,20 @@
 # Disk Bridge test results
 
-[Project overview](../../README.md) · [简体中文](README.md) · [Test archive](https://github.com/CroissanTTs/DiskBridge/releases/download/v0.4.0-51/DiskBridge-0.4.0-51-tests.zip) · [Comparison CSV](direct-comparison-20261219.csv) · [CPU and memory](resources.md)
+[Project overview](../../README.md) · [简体中文](README.md) · [Test archive](https://github.com/CroissanTTs/DiskBridge/releases/download/v0.4.0-52/DiskBridge-0.4.0-52-tests.zip) · [Comparison CSV](direct-comparison-20261219.csv) · [CPU and memory](resources.md)
 
-**Read the build number first.** Builds 49 and 51 open eligible volumes from the root. The physical SSD measurements below come from earlier builds limited to a test folder. All speeds are decimal MB/s. File sizes use binary MiB and GiB.
+**Read the build number first.** Builds 49, 51 and 52 open eligible volumes from the root. The physical SSD measurements below come from earlier builds limited to a test folder. All speeds are decimal MB/s. File sizes use binary MiB and GiB.
+
+## Build 52
+
+[Verification checklist](direct-52-verification-20261220.csv) · [When eject fails](../guide.en.md#when-eject-fails) · [Package sizes](resources.md)
+
+On December 20, 2026, an Apple silicon Mac running macOS 26.5.1 passed 29 core and volume tests, 15 packaging checks and 174 offscreen UI cases. The UI count includes 72 menu panel, 54 settings and 48 setup renders across three languages and two appearances.
+
+- A separate process kept a file open on a temporary HFS+ image. macOS refused a normal detach. The probe identified the holder in 47 ms before the attempt and 42 ms afterward. Closing the file removed the match and allowed a normal detach. These are two samples from one test.
+- An isolated notification transport exercised permission denial, submission failure, delayed authorization, click routing, stale events and retries. A simulated NTFS worker covered busy files, interrupted verification and mixed partitions. The real Notification Center banner was not tested.
+- A temporary NTFS image mounted over the private NFSv3 endpoint, unmounted and passed verification. macOS denied the command-line client permission to open that network volume. The live busy-file test through that mount is still open.
+- Twenty-two checks exercised install, update from build 51 and removal in temporary directories with simulated system jobs. Rebuilding from source reproduced all 18 installed files. Gatekeeper rejected the unsigned packages.
+- No fresh SSD timing, physical power loss, office app save, Windows round trip or second-Mac installation was performed for build 52. The comparison CSV contains earlier measurements.
 
 ## Build 51
 
@@ -69,7 +81,7 @@ Build 44 and native APFS used the same SSD in separate formatting passes. The ta
 
 ## Recalculate the figures
 
-At the root of the repository or the extracted [build 51 test archive](https://github.com/CroissanTTs/DiskBridge/releases/download/v0.4.0-51/DiskBridge-0.4.0-51-tests.zip), run the following command with Python 3. It only reads local CSV files and needs no SSD or third-party modules.
+At the root of the repository or the extracted [build 52 test archive](https://github.com/CroissanTTs/DiskBridge/releases/download/v0.4.0-52/DiskBridge-0.4.0-52-tests.zip), run the following command with Python 3. It only reads local CSV files and needs no SSD or third-party modules.
 
 ```sh
 python3 -B tools/check_direct_results.py

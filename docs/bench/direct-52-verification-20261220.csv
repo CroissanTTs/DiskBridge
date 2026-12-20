@@ -1,0 +1,52 @@
+﻿scope,check,status,note
+CTest,layout_test,pass,"Core and local volume regression on macOS 26.5.1, Apple silicon"
+CTest,record_test,pass,"Core and local volume regression on macOS 26.5.1, Apple silicon"
+CTest,stage_test,pass,"Core and local volume regression on macOS 26.5.1, Apple silicon"
+CTest,edit_read_test,pass,"Core and local volume regression on macOS 26.5.1, Apple silicon"
+CTest,batch_test,pass,"Core and local volume regression on macOS 26.5.1, Apple silicon"
+CTest,channel_test,pass,"Core and local volume regression on macOS 26.5.1, Apple silicon"
+CTest,journal_limits_test,pass,"Core and local volume regression on macOS 26.5.1, Apple silicon"
+CTest,guarded_io_test,pass,"Core and local volume regression on macOS 26.5.1, Apple silicon"
+CTest,scatter_test,pass,"Core and local volume regression on macOS 26.5.1, Apple silicon"
+CTest,local_direct_whole,pass,"Core and local volume regression on macOS 26.5.1, Apple silicon"
+CTest,local_direct_policy,pass,"Core and local volume regression on macOS 26.5.1, Apple silicon"
+CTest,local_direct_lease,pass,"Core and local volume regression on macOS 26.5.1, Apple silicon"
+CTest,local_wide,pass,"Core and local volume regression on macOS 26.5.1, Apple silicon"
+CTest,local_collect,pass,"Core and local volume regression on macOS 26.5.1, Apple silicon"
+CTest,local_scorecard,pass,"Core and local volume regression on macOS 26.5.1, Apple silicon"
+CTest,local_wide_score,pass,"Core and local volume regression on macOS 26.5.1, Apple silicon"
+CTest,local_queue_score,pass,"Core and local volume regression on macOS 26.5.1, Apple silicon"
+CTest,local_retention,pass,"Core and local volume regression on macOS 26.5.1, Apple silicon"
+CTest,local_check,pass,"Core and local volume regression on macOS 26.5.1, Apple silicon"
+CTest,local_guards,pass,"Core and local volume regression on macOS 26.5.1, Apple silicon"
+CTest,local_subtree,pass,"Core and local volume regression on macOS 26.5.1, Apple silicon"
+CTest,local_durable,pass,"Core and local volume regression on macOS 26.5.1, Apple silicon"
+CTest,local_window,pass,"Core and local volume regression on macOS 26.5.1, Apple silicon"
+CTest,local_fences,pass,"Core and local volume regression on macOS 26.5.1, Apple silicon"
+CTest,local_workflow,pass,"Core and local volume regression on macOS 26.5.1, Apple silicon"
+CTest,local_replace_fault,pass,"Core and local volume regression on macOS 26.5.1, Apple silicon"
+CTest,local_wide_fault,pass,"Core and local volume regression on macOS 26.5.1, Apple silicon"
+CTest,local_cleanup_case,pass,"Core and local volume regression on macOS 26.5.1, Apple silicon"
+CTest,local_outcome,pass,"Core and local volume regression on macOS 26.5.1, Apple silicon"
+Eject,held-file,pass,"Temporary HFS+ image, a child held a file open. Normal detach was refused. The probe found the holder in 47 ms before and 42 ms after the refusal."
+Eject,closed-file,pass,Closing the handle removed the match. Contents matched and normal detach succeeded.
+Eject,replaced-file,pass,An isolated file held open under a new name stayed distinguishable from the replacement.
+Eject,drive-identity,pass,An incorrect registry ID rejected attribution on the temporary image.
+Simulated,busy-retry,pass,"Controlled worker, one alert for a failed explicit eject. Retry cleared the report. Cancel produced no alert."
+Simulated,sibling-volume,pass,Controlled NTFS worker and exFAT sibling. Only the partition with a detected holder was named.
+Simulated,verification,pass,Final verification failure took precedence over app attribution.
+Simulated,notification-privacy,pass,"Inspected local notification requests in three languages. Display names only, no document names or paths. No push or sound."
+Simulated,permission-and-click,pass,"Covered opt-out, hidden menu icon, click routing, failed submission and stale responses. No live OS banner."
+Simulated,timeout,pass,Slow lookups could not update a replacement report. Retry during a permission prompt suppressed the stale alert.
+Image,private-ntfs,pass,"NTFS image mounted over private NFSv3. Normal unmount, flush and verification passed."
+UI,native-render,pass,"174 offscreen cases. Menu 72, settings 54, access setup 48. English, Simplified Chinese and Traditional Chinese."
+UI,menu-compatibility,pass,"Shared menu checks passed, including hot swap and whole-disk guards."
+Packaging,policy,pass,15 packaging policy tests passed on the release sources.
+Packaging,clean-rebuild,pass,Installer and updater reproduce the same 18 installed files. Only the unmodified public build 51 is accepted by this updater.
+Packaging,lifecycle,pass,"22 checks in isolated paths using simulated services, user sessions, permissions and receipts. No system installation."
+Distribution,macOS Gatekeeper,rejected,"Installer, update and removal packages have no Developer ID signature or Apple notarization. Local assessment returned no usable signature. Executables use ad hoc signing."
+Live checks,mounted-NTFS-open-file,skipped,macOS denied network-volume access to the command-line client. Mounted save and busy-file checks could not run.
+Live checks,notification-center,not-run,"Real banner display, permission prompt, lock-screen presentation and click-through need a live test."
+Live checks,physical-SSD,not-run,No build 52 SSD timings or physical power-loss tests. Comparison CSV contains earlier measurements.
+Live checks,office-and-Windows,not-run,No live office app test or Windows round trip on this build.
+Live checks,second-Mac,not-run,"Fresh installation, upgrade, login and removal on a second Mac remain open."

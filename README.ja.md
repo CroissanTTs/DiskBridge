@@ -4,14 +4,14 @@
 
 **Mac の Finder で外付け NTFS ドライブのファイルを直接編集し、元の場所に保存できます。** 初回設定後は、ドライブを接続すると Disk Bridge が自動でチェックします。条件を満たしたボリュームはルートから開けます。ドライブごとの選択やターミナル操作は不要です。
 
-[**新規インストール**](https://github.com/CroissanTTs/DiskBridge/releases/download/v0.4.0-51/DiskBridge-0.4.0-51-mac-arm64.pkg) · [**ビルド 49 から更新**](https://github.com/CroissanTTs/DiskBridge/releases/download/v0.4.0-51/DiskBridge-0.4.0-51-mac-arm64-UPDATE.pkg) · [アンインストーラ](https://github.com/CroissanTTs/DiskBridge/releases/download/v0.4.0-51/DiskBridge-0.4.0-51-mac-arm64-Remove.pkg) · [初回設定](#初回設定) · [リリースノート](https://github.com/CroissanTTs/DiskBridge/releases/tag/v0.4.0-51) · [SHA-256](https://github.com/CroissanTTs/DiskBridge/releases/download/v0.4.0-51/SHA256SUMS.txt)
+[**新規インストール**](https://github.com/CroissanTTs/DiskBridge/releases/download/v0.4.0-52/DiskBridge-0.4.0-52-mac-arm64.pkg) · [**ビルド 51 から更新**](https://github.com/CroissanTTs/DiskBridge/releases/download/v0.4.0-52/DiskBridge-0.4.0-52-mac-arm64-UPDATE.pkg) · [アンインストーラ](https://github.com/CroissanTTs/DiskBridge/releases/download/v0.4.0-52/DiskBridge-0.4.0-52-mac-arm64-Remove.pkg) · [初回設定](#初回設定) · [リリースノート](https://github.com/CroissanTTs/DiskBridge/releases/tag/v0.4.0-52) · [SHA-256](https://github.com/CroissanTTs/DiskBridge/releases/download/v0.4.0-52/SHA256SUMS.txt)
 
-**v0.4.0 · ビルド 51** &nbsp; Apple シリコン搭載 Mac · macOS 26.4 以降 &nbsp; · &nbsp; インストーラ 3.29 MiB &nbsp; · &nbsp; [MIT](LICENSE)
+**v0.4.0 · ビルド 52** &nbsp; Apple シリコン搭載 Mac · macOS 26.4 以降 &nbsp; · &nbsp; インストーラ 3.34 MiB &nbsp; · &nbsp; [MIT](LICENSE)
 
 > [!IMPORTANT]
-> ビルド 51 のアプリとインストーラは英語、簡体字中国語、繁体字中国語に対応しています。日本語 UI は未対応です。このページでは英語 UI のボタン名を使用します。インストーラには Developer ID 署名がなく、Apple の公証も受けていません。テスト環境では Gatekeeper がインストーラを拒否しました。配布元と [Apple の案内](https://support.apple.com/ja-jp/102445)を確認してください。大切なファイルは別の機器にバックアップし、まずは復元できるコピーでお試しください。
+> ビルド 52 のアプリとインストーラは英語、簡体字中国語、繁体字中国語に対応しています。日本語 UI は未対応です。このページでは英語 UI のボタン名を使用します。インストーラには Developer ID 署名がなく、Apple の公証も受けていません。テスト環境では Gatekeeper がインストーラを拒否しました。配布元と [Apple の案内](https://support.apple.com/ja-jp/102445)を確認してください。大切なファイルは別の機器にバックアップし、まずは復元できるコピーでお試しください。
 
-更新前にファイルを保存し、ドライブを安全に取り出して Disk Bridge を終了してください。更新用パッケージは公開ビルド 49 専用です。
+更新前にファイルを保存し、ドライブを安全に取り出して Disk Bridge を終了してください。更新用パッケージは公開ビルド 51 専用です。 ビルド 49 をお使いの場合は先に[ビルド 51 の更新用パッケージ](https://github.com/CroissanTTs/DiskBridge/releases/tag/v0.4.0-51)を適用してください。
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/direct/en/ready-dark.png">
@@ -38,6 +38,18 @@
 4. 外付け NTFS データドライブを接続して **Verify Access**（権限を確認）を押します。読み取り専用の確認が成功したら **Finish & Enable**（完了して有効にする）を押します。ドライブがない場合は **Set Up Later**（後で設定）を選べます。
 5. **Read & Write**（読み書き可能）が表示されたら、ボリューム名をクリックして Finder で開きます。マウントには Mac 内の専用ソケットを使います。macOS はこれをネットワークボリュームとして扱うため、初回アクセス時にアプリごとに許可を求められることがあります。
 
+**取り出しに失敗したとき**は、原因と対処方法をローカル通知でお知らせします。ドライブを使用中のアプリを特定できた場合は、通知とパネルにアプリ名を表示します。パネルには失敗時刻も表示します。通知にファイル名やパスは含まれません。
+
+<details>
+<summary>取り出しに失敗したときのパネル例（英語）</summary>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/direct/en/eject-in-use-dark.png">
+  <img src="docs/direct/en/eject-in-use-light.png" width="334" alt="14:32:08 に Data の取り出しに失敗し、WPS Office が使用中と表示された例">
+</picture>
+
+</details>
+
 ## 使い方とトラブル対処
 
 | 表示 | 対応 |
@@ -52,7 +64,7 @@
 
 ## 性能と検証範囲
 
-ビルド 51 は自動テスト 29 件、ディスクイメージ 8 構成、パッケージ 15 件、画面表示 156 件の検証に合格しました。macOS がテストプロセスによるネットワークボリュームへのアクセスを拒否したため、アプリ経由の保存試験は未完了です。このビルドでの実機 SSD の持続速度、Windows との往復編集、別の Mac への新規インストールは未検証です。 [検証結果](docs/bench/direct-51-verification-20261220.csv)
+ビルド 52 はコアとボリュームのテスト 29 件、パッケージテスト 15 件、画面表示テスト 174 件に合格しました。HFS+ のテスト用イメージで、ファイルを開いているプロセスを特定し、閉じた後に正常に取り出せることを確認しました。通知の送信はシミュレーションです。実際のバナー表示と NTFS マウント上での使用中アプリの検出は未検証です。このビルドでは SSD の速度を再測定していません。[検証結果](docs/bench/direct-52-verification-20261220.csv)
 
 下表は**以前の制限付きビルド 47** の実測値です。512.1 GB の外付け SSD を USB 10 Gb/s で接続し、各条件で 1 回測定しました。単位は MB/s です。書き込み時間には同期とファイルを閉じる処理を含みます。
 

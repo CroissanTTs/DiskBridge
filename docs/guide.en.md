@@ -2,24 +2,26 @@
 
 [English overview](../README.md) · [简体中文](NTFS-DIRECT.md) · [繁體中文](../README.zh-TW.md) · [日本語](../README.ja.md)
 
-This guide covers **0.4.0 (51)** on Apple silicon. The app, installer and uninstaller support English, Simplified Chinese and Traditional Chinese. [Earlier setup guide for build 49](https://github.com/CroissanTTs/DiskBridge/blob/eb383329ccc47c803e8fe7d7611f153d0b882088/docs/guide.en.md)
+This guide covers **0.4.0 (52)** on Apple silicon. The app, installer and uninstaller support English, Simplified Chinese and Traditional Chinese. [Earlier setup guide for build 49](https://github.com/CroissanTTs/DiskBridge/blob/eb383329ccc47c803e8fe7d7611f153d0b882088/docs/guide.en.md)
 
-[New installation](https://github.com/CroissanTTs/DiskBridge/releases/download/v0.4.0-51/DiskBridge-0.4.0-51-mac-arm64.pkg) · [Update from build 49](https://github.com/CroissanTTs/DiskBridge/releases/download/v0.4.0-51/DiskBridge-0.4.0-51-mac-arm64-UPDATE.pkg) · [Uninstall build 51](https://github.com/CroissanTTs/DiskBridge/releases/download/v0.4.0-51/DiskBridge-0.4.0-51-mac-arm64-Remove.pkg) · [Checksums](https://github.com/CroissanTTs/DiskBridge/releases/download/v0.4.0-51/SHA256SUMS.txt) · [All release files](https://github.com/CroissanTTs/DiskBridge/releases/tag/v0.4.0-51)
+[New installation](https://github.com/CroissanTTs/DiskBridge/releases/download/v0.4.0-52/DiskBridge-0.4.0-52-mac-arm64.pkg) · [Update from build 51](https://github.com/CroissanTTs/DiskBridge/releases/download/v0.4.0-52/DiskBridge-0.4.0-52-mac-arm64-UPDATE.pkg) · [Uninstall build 52](https://github.com/CroissanTTs/DiskBridge/releases/download/v0.4.0-52/DiskBridge-0.4.0-52-mac-arm64-Remove.pkg) · [Checksums](https://github.com/CroissanTTs/DiskBridge/releases/download/v0.4.0-52/SHA256SUMS.txt) · [All release files](https://github.com/CroissanTTs/DiskBridge/releases/tag/v0.4.0-52)
 
 ## Before installing
 
-- Use an Apple silicon Mac running macOS 26.4 or later. The recovery log needs at least 5 GiB free on local APFS storage. The installed files total 4.11 MiB.
+- Use an Apple silicon Mac running macOS 26.4 or later. The recovery log needs at least 5 GiB free on local APFS storage. The installed files total 4.30 MiB.
 - Make an independent backup of important files. Use a test copy first. The recovery log protects individual transactions. An interrupted multi-step save can still leave part of a large file updated.
 - Use one NTFS driver at a time. The menu bar package includes the volume worker and the disk service. It needs no FSKit extension, personal development certificate or third-party NTFS driver.
-- For a **new installation**, use `DiskBridge-0.4.0-51-mac-arm64.pkg`. If the public build 49 is already installed, follow the update steps below. Keep the matching `-Remove.pkg` for later.
+- For a **new installation**, use `DiskBridge-0.4.0-52-mac-arm64.pkg`. If you have build 51 or 49, follow the update steps below. Keep the matching `-Remove.pkg` for later.
 
 > [!WARNING]
 > The executables are ad hoc signed. The installer has no Developer ID signature or Apple notarization. The local Gatekeeper check returned `rejected` and `source=no usable signature`. A matching SHA-256 verifies file contents against the published checksum. It does not authenticate the publisher. Review [Apple’s guidance on opening apps](https://support.apple.com/en-us/102445). Stop if the package is reported damaged or malicious, your organization blocks it, or you cannot establish trust. Do not disable system protection.
 
-## Update from build 49
+## Update from build 51
 
-1. Confirm **0.4.0 (49)** in the menu bar panel. Save and close all open files, safely eject your drives and quit Disk Bridge.
-2. Run the [build 49 update package](https://github.com/CroissanTTs/DiskBridge/releases/download/v0.4.0-51/DiskBridge-0.4.0-51-mac-arm64-UPDATE.pkg). It checks the earlier install receipt, files and ownership. It retires the old login agent only if it still matches. If the update refuses to proceed, keep the existing installation and check its version and origin. Do not delete system files by hand.
+The current updater accepts only the original public build 51. If you have build 49, first follow the [build 51 upgrade instructions](https://github.com/CroissanTTs/DiskBridge/blob/v0.4.0-51/docs/guide.en.md#update-from-build-49). Confirm that build 51 works before proceeding.
+
+1. Confirm **0.4.0 (51)** in the menu bar panel. Save and close all open files, safely eject your drives and quit Disk Bridge.
+2. Run the [build 52 update package](https://github.com/CroissanTTs/DiskBridge/releases/download/v0.4.0-52/DiskBridge-0.4.0-52-mac-arm64-UPDATE.pkg). It checks the earlier install receipt, files and ownership. If the update refuses to proceed, keep the existing installation and check its version and origin. Do not delete system files by hand.
 3. Open Disk Bridge, review **Open at Login** and confirm the status of **Automatic NTFS Writes** before connecting important drives. Previously enabled whole-volume writes can resume on eligible drives. macOS may ask you to confirm DiskBridge Access again. If you see the setup window, follow the permission steps below.
 
 ## Set up access once
@@ -59,7 +61,20 @@ Save and close files before clicking eject. If the disk has multiple partitions,
 | Writes stopped / Mount interrupted | A save may be incomplete. Stop editing the original. Preserve the recovery log and any separate copies. |
 | Verifying writes. Keep the drive connected. | Verifying writes. Leave the drive connected. |
 | Volume unmounted. The drive is still connected. | Volume unmounted. Other partitions may still be in use. |
+| Eject failed | Keep the drive connected and check the detail under its name. [See next steps](#when-eject-fails). |
 | Safely ejected | The disk was ejected and can be disconnected. |
+
+## When eject fails
+
+After a failed eject from Disk Bridge, look under the drive name for the time and cause. If an app held a file open, save your work and close the file in that app. Check other partitions on the drive, then eject again. Wait for **Safely ejected**. A failed write verification needs separate attention. Keep the original, backup and recovery log.
+
+<img src="direct/en/eject-in-use-light.png" width="334" alt="Example of an eject failure at 14:32:08 with WPS Office using Data">
+
+Disk Bridge first asks to send local notifications when an eject fails. Click an alert to open the affected drive’s panel or Settings if the icon is hidden. If notifications are off, the panel still works. The current attempt is cleared on a confirmed retry, successful eject or disconnection.
+
+- The notification can show the volume name and up to two app names. It omits document names and paths. Review [macOS notification previews](https://support.apple.com/guide/mac-help/mh40583/mac) if other people can see your lock screen.
+- Disk Bridge looks for open references belonging to the current user only after a failure. The result is a snapshot. If it cannot identify the app, it says so. It does not force quit apps or forcibly unmount the disk.
+- Finder may reject an eject request before it reaches Disk Bridge. To use these diagnostics, start the eject in Disk Bridge. [Build 52 test scope](bench/README.en.md#build-52)
 
 ## Troubleshooting
 
@@ -73,11 +88,11 @@ Save and close files before clicking eject. If the disk has multiple partitions,
 
 ## Uninstall
 
-Safely eject every managed drive. Select **Open Menu → Quit Disk Bridge**. Run the [matching removal package](https://github.com/CroissanTTs/DiskBridge/releases/download/v0.4.0-51/DiskBridge-0.4.0-51-mac-arm64-Remove.pkg). The same removal package covers both install routes for build 51. It checks installed files before removal and requests login item removal for the signed-in user. If the icon is hidden, reopen the app and choose **Drive Menu**. Preferences and local recovery records are retained.
+Safely eject every managed drive. Select **Open Menu → Quit Disk Bridge**. Run the [matching removal package](https://github.com/CroissanTTs/DiskBridge/releases/download/v0.4.0-52/DiskBridge-0.4.0-52-mac-arm64-Remove.pkg). The same removal package covers both install routes for build 52. It checks installed files before removal and requests login item removal for the signed-in user. If the icon is hidden, reopen the app and choose **Drive Menu**. Preferences and local recovery records are retained.
 
 ## Build from source
 
-Build 51 uses Swift 6, AppKit and C++20. Use a normal user account with a graphical login, Xcode command-line tools, CMake and Python 3. Check out [v0.4.0-51](https://github.com/CroissanTTs/DiskBridge/tree/v0.4.0-51) to reproduce this release. The following commands run from the repository root. They do not install a service or need a physical drive.
+Build 52 uses Swift 6, AppKit and C++20. Use a normal user account with a graphical login, Xcode command-line tools, CMake and Python 3. Check out [v0.4.0-52](https://github.com/CroissanTTs/DiskBridge/tree/v0.4.0-52) to reproduce this release. The following commands run from the repository root. They do not install a service or need a physical drive.
 
 ```sh
 python3 -B tools/test_direct_setup.py
