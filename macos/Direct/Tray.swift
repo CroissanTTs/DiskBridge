@@ -11,7 +11,7 @@ import ServiceManagement
 
     init(_ volume: TrayVolume) {
         view = ProgressView(volume)
-        process.executableURL = Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers/DiskBridgeVolume")
+        process.executableURL = AccessCheck.worker
         process.qualityOfService = .userInitiated
         process.arguments = [volume.child.device, String(volume.media), String(volume.connection)]
         process.environment = ["PATH": "/usr/bin:/bin:/sbin:/usr/sbin", "LC_ALL": "C"]
@@ -53,10 +53,12 @@ import ServiceManagement
     }
     private var physical = [TrayVolume]()
     private var schedule = Connections()
+    private var setupDrives = SetupDrives()
     private var workers = [Attachment: Job]()
     private var problems = [Attachment: ProgressView]()
     private var refreshTask: Task<Void, Never>?
     private var settleTask: Task<Void, Never>?
+    private var discoveryTimeout: Task<Void, Never>?
     private var verifyPanel: NSPanel?
     private var verifyMessage: NSTextField?
     private var access = AccessSetup()
@@ -83,7 +85,50 @@ import ServiceManagement
         var singleWorker: Bool { managed.count == 1 && group.count == 1 }
     }
     private var ejecting: EjectAttempt?
+    #if DISKBRIDGE_DRAG
+    weak var serviceController: FirstRun?
+    private var serviceVerified = false
+    private var managingService = false
+    private weak var serviceItem: NSMenuItem?
+    private var canManageService: Bool { !busy && !setupInProgress && workers.isEmpty }
+    private var busy: Bool { quitting || ejecting != nil || managingService }
+
+    var hasSetupDrive: Bool { setupDrives.available }
+    func acknowledgeDrives() { setupDrives.acknowledge() }
+    #if DISKBRIDGE_SETUP_TESTS
+    var testAccess: NSWindow? { accessPanel?.window }
+    var testChecking: Bool { checking }
+    var testManaging: Bool { managingService }
+    var testServiceAction: NSMenuItem? { serviceItem }
+    var testAdmission: ((TrayVolume) -> Void)?
+    func testScan() { setupDrives.invalidate(); refresh() }
+    func testMount() { changed(Notification(name: NSWorkspace.didMountNotification)) }
+    func testManage() { manageService() }
+    func testAutomatic(_ enabled: Bool) { setAutomatic(enabled) }
+    #endif
+
+    @objc private func manageService() { beginService(.manage) }
+
+    private func beginService(_ reason: FirstRun.Reason) {
+        guard let serviceController, canManageService else { return }
+        managingService = true
+        popup?.close()
+        render()
+        serviceController.checkService(reason)
+    }
+
+    func finishManaging(_ option: AppLanguage?, verified: Bool, permissions: Bool) {
+        managingService = false
+        serviceVerified = verified
+        if let option { changeLanguage(option) }
+        if verified && permissions && !access.complete { presentAccess() }
+        render()
+        refresh()
+    }
+    #else
+    private let serviceVerified = true
     private var busy: Bool { quitting || ejecting != nil }
+    #endif
 
     private var key: String { scopePolicy.key }
     private var scope: Phrase { scopePolicy.explanation }
@@ -152,18 +197,12 @@ import ServiceManagement
         finishDiscovery()
         if Startup.opening(reopen: false, login: login, icon: presence.visible) == .settings {
             showSettings()
-        } else if !login && !access.complete &&
-                    (preferences.object(forKey: key) == nil || preferences.bool(forKey: key)) {
-            // Never launch Settings from a timer. First let the installation
-            // window settle, then show only the explanation.
-            Task { [weak self] in
-                try? await Task.sleep(for: .milliseconds(1800))
-                guard let self, accessPanel == nil, preferencesPanel == nil, !access.complete, !busy else { return }
-                presentAccess()
-            }
         }
     }
     @objc private func changed(_ notification: Notification) {
+        // A completion based on an earlier mount must not present setup
+        // while a new snapshot is pending.
+        setupDrives.invalidate()
         refresh(delay: 550)
         if notification.name != NSWorkspace.didUnmountNotification { finishDiscovery() }
     }
@@ -172,13 +211,31 @@ import ServiceManagement
     // or reset attempts for disks that already failed admission.
     private func finishDiscovery() {
         settleTask?.cancel()
-        guard automatic || access.phase == .waiting else { return }
+        guard automatic || !access.complete else { return }
         settleTask = Task { [weak self] in
             try? await Task.sleep(for: .seconds(2))
             guard !Task.isCancelled, let self, !checking, !busy,
-                  automatic || access.phase == .waiting else { return }
+                  automatic || !access.complete else { return }
             refresh()
         }
+    }
+    private func offerSetup(_ waiting: [TrayVolume]) {
+        setupDrives.observe(waiting)
+        #if DISKBRIDGE_DRAG
+        if managingService {
+            serviceController?.inventoryChanged()
+            return
+        }
+        #endif
+        if setupInProgress { setupDrives.acknowledge(); return }
+        guard !busy && workers.isEmpty && setupDrives.shouldOffer else { return }
+        // A deliberate pause after verification is never an invitation
+        // to ask for access again. An explicit menu action is still available.
+        guard !access.complete || (automatic && !serviceVerified) else { return }
+        #if DISKBRIDGE_DRAG
+        if !serviceVerified { beginService(.drive); return }
+        #endif
+        if !access.complete { presentAccess() }
     }
     private func refresh(delay: Int = 0) {
         refreshTask?.cancel()
@@ -198,20 +255,30 @@ import ServiceManagement
                 problems = problems.filter { keys.contains($0.key) }
                 schedule.retainRecent(keys.union(workers.keys))
                 let waiting = Connections.waiting(current, serving: workers.values.map { $0.view.original })
-                self.checkAccessIfNeeded(waiting)
-                for candidate in schedule.admit(waiting, enabled: automatic && !busy) { start(candidate) }
-            } else if access.phase == .waiting {
-                access.catalogUnavailable()
-                accessPanel?.update(access.phase)
+                offerSetup(waiting)
+                if serviceVerified {
+                    checkAccessIfNeeded(waiting)
+                    for candidate in schedule.admit(waiting, enabled: automatic && !busy) { start(candidate) }
+                }
+            } else {
+                setupDrives.invalidate()
+                if access.wantsDrive {
+                    discoveryTimeout?.cancel()
+                    access.catalogUnavailable()
+                    accessPanel?.update(access.phase)
+                }
             }
             render()
         }
     }
     private func start(_ volume: TrayVolume) {
         let id = Attachment(volume)
-        guard workers[id] == nil, !workers.values.contains(where: {
+        guard serviceVerified, automatic, !busy, workers[id] == nil, !workers.values.contains(where: {
             $0.view.original.child.device == volume.child.device
         }) else { return }
+        #if DISKBRIDGE_DRAG && DISKBRIDGE_SETUP_TESTS
+        if let testAdmission { testAdmission(volume); return }
+        #endif
         last = nil
         problems[id] = nil
         let job = Job(volume)
@@ -466,7 +533,13 @@ import ServiceManagement
         menu.popUp(positioning: nil, at: NSPoint(x: 0, y: button.bounds.maxY), in: button)
     }
     func menuWillOpen(_ menu: NSMenu) { refresh(delay: 80) }
-    func menuNeedsUpdate(_ menu: NSMenu) { render() }
+    func menuNeedsUpdate(_ menu: NSMenu) {
+        render()
+        #if DISKBRIDGE_DRAG
+        // The permission window may have closed without changing disk rows.
+        serviceItem?.isEnabled = canManageService
+        #endif
+    }
     private func render() {
         renderSettings()
         let rows = rows()
@@ -491,6 +564,16 @@ import ServiceManagement
                 item.image?.size = NSSize(width: 16, height: 16)
             }
             menu.addItem(item)
+            #if DISKBRIDGE_DRAG
+            if case .background = row.action {
+                let manage = NSMenuItem(title: language(.setupManage), action: #selector(manageService), keyEquivalent: "")
+                manage.target = self
+                manage.image = NSImage(systemSymbolName: "wrench.and.screwdriver", accessibilityDescription: nil)
+                manage.isEnabled = canManageService
+                serviceItem = manage
+                menu.addItem(manage)
+            }
+            #endif
         }
         let note = verificationText ?? notice
         status.button?.toolTip = note.isEmpty ? "Disk Bridge" : "Disk Bridge · " + note
@@ -500,8 +583,14 @@ import ServiceManagement
         let enable = requested
         preferences.set(enable, forKey: key)
         enabled = enable
-        if enable { retry() }
-        else {
+        if enable {
+            #if DISKBRIDGE_DRAG
+            // A deliberate toggle can resume a postponed upgrade on the
+            // same drive. Background scans still respect Set Up Later.
+            if !serviceVerified && hasSetupDrive { beginService(.drive) }
+            #endif
+            retry()
+        } else {
             last = workers.isEmpty ? .paused : .switching
             workers.values.forEach { $0.send(112) }
             render()
@@ -517,6 +606,10 @@ import ServiceManagement
     }
     private func presentAccess() {
         guard !busy, !access.complete else { return }
+        #if DISKBRIDGE_DRAG
+        if !serviceVerified { beginService(.permissions); return }
+        #endif
+        setupDrives.acknowledge()
         popup?.close()
         if accessPanel == nil {
             let panel = AccessPanel(icon: NSApp.applicationIconImage, scope: scope, language: language)
@@ -531,6 +624,7 @@ import ServiceManagement
         guard !access.complete else { return }
         switch action {
         case .settings:
+            discoveryTimeout?.cancel()
             access.openSettings()
             accessPanel?.update(access.phase)
             if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles") {
@@ -543,9 +637,20 @@ import ServiceManagement
             guard !busy else { return }
             access.verify()
             accessPanel?.update(access.phase)
+            // Bound the user-initiated scan even if diskutil stalls or a
+            // flurry of mount events keeps replacing the pending refresh.
+            discoveryTimeout?.cancel()
+            discoveryTimeout = Task { [weak self] in
+                try? await Task.sleep(for: .seconds(8))
+                guard !Task.isCancelled, let self, access.phase == .searching else { return }
+                access.catalogUnavailable()
+                accessPanel?.update(access.phase)
+            }
             refresh(delay: 350)
             finishDiscovery()
         case .later:
+            setupDrives.acknowledge()
+            discoveryTimeout?.cancel()
             access.postpone()
             checkedVolume = nil
             accessPanel?.hide()
@@ -560,14 +665,18 @@ import ServiceManagement
         }
     }
     private func checkAccessIfNeeded(_ waiting: [TrayVolume]) {
-        guard !busy, access.phase == .waiting else { return }
+        guard serviceVerified, !busy, access.wantsDrive else { return }
+        discoveryTimeout?.cancel()
         // Use the same eligibility rules without consuming a mount attempt.
-        var candidates = Connections()
-        guard let device = candidates.admit(waiting, enabled: true).first,
-              let ticket = access.begin(attached: true) else { return }
+        let device = waiting.first(where: Connections.eligible)
+        guard let ticket = access.begin(attached: device != nil), let device else {
+            accessPanel?.update(access.phase)
+            return
+        }
         checkAccess(device, ticket: ticket)
     }
     private func checkAccess(_ device: TrayVolume, ticket: UInt64) {
+        guard serviceVerified else { return }
         accessPanel?.update(access.phase)
         let bsd = device.child.device, media = device.media, connection = device.connection
         Task { [weak self] in
@@ -793,22 +902,30 @@ import ServiceManagement
         }
     }
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
+        #if DISKBRIDGE_DRAG
+        if managingService { serviceController?.reveal(); return true }
+        #endif
         if let verifyPanel { verifyPanel.orderFrontRegardless() }
         else if setupInProgress { accessPanel?.show() }
         else if preferencesPanel != nil ||
                 Startup.opening(reopen: true, login: false, icon: presence.visible) == .settings { showSettings() }
-        else if !access.complete { presentAccess() }
+        else if !access.complete && setupDrives.available { presentAccess() }
         else { showPanel() }
         return true
     }
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
     func applicationWillTerminate(_ notification: Notification) {
+        NSWorkspace.shared.notificationCenter.removeObserver(self)
         diagnostics.retain([])
         presence.stopObserving()
         refreshTask?.cancel()
         settleTask?.cancel()
+        discoveryTimeout?.cancel()
     }
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        #if DISKBRIDGE_DRAG
+        if serviceController?.working == true { return .terminateCancel }
+        #endif
         if ejecting != nil { return .terminateCancel }
         popup?.close()
         if workers.isEmpty { return .terminateNow }

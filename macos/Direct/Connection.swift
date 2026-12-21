@@ -8,6 +8,23 @@ struct Attachment: Hashable, Sendable {
     init(_ v: TrayVolume) { whole = v.connection; media = v.media }
 }
 
+/// In-memory only. Ask once per physical connection, not per partition,
+/// notification, rescan or mount point. This never spends a mount attempt.
+struct SetupDrives {
+    private var current = Set<UInt64>()
+    private var seen = Set<UInt64>()
+    var available: Bool { !current.isEmpty }
+    var shouldOffer: Bool { !current.isSubset(of: seen) }
+    mutating func observe(_ drives: [TrayVolume]) {
+        current = Set(drives.lazy.filter(Connections.eligible).map(\.connection))
+    }
+    mutating func invalidate() { current.removeAll(keepingCapacity: true) }
+    mutating func acknowledge() {
+        if seen.count > 512 { seen.formIntersection(current) }
+        seen.formUnion(current)
+    }
+}
+
 struct Connections {
     private var attempted = Set<Attachment>()
     private var retried = Set<Attachment>()
@@ -32,18 +49,21 @@ struct Connections {
         return devices.filter { !attached.contains(Attachment($0)) && !busy.contains($0.child.device) }
     }
 
+    static func eligible(_ v: TrayVolume) -> Bool {
+        v.connection != 0 && v.media != 0 && v.connection != v.media &&
+        v.format == "NTFS" && v.mountedBy == "ntfs" && !v.child.apfs &&
+        v.child.device.hasPrefix(v.child.whole + "s") &&
+        v.child.device.wholeMatch(of: /disk[1-9][0-9]*s[1-9][0-9]*/) != nil &&
+        v.readOnly && !v.blocked && v.session == nil && Catalog.validMount(v.mount)
+    }
+
     // Unmount and mount generate more notifications than there are devices.
     // Remember the IOKit attachment, never a disk number or a volume label.
     mutating func admit(_ devices: [TrayVolume], enabled: Bool) -> [TrayVolume] {
         guard enabled else { return [] }
         var candidates: [TrayVolume] = []
         for v in devices {
-            guard v.connection != 0, v.media != 0, v.connection != v.media,
-                  v.format == "NTFS", v.mountedBy == "ntfs", !v.child.apfs,
-                  v.child.device.hasPrefix(v.child.whole + "s"),
-                  v.child.device.wholeMatch(of: /disk[1-9][0-9]*s[1-9][0-9]*/) != nil,
-                  v.readOnly, !v.blocked, v.session == nil, Catalog.validMount(v.mount),
-                  attempted.insert(Attachment(v)).inserted else { continue }
+            guard Self.eligible(v), attempted.insert(Attachment(v)).inserted else { continue }
             candidates.append(v)
         }
         return candidates

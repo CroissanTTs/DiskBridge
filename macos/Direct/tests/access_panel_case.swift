@@ -19,7 +19,7 @@ import AppKit
             panel.languages.onSelect = { choices.append($0) }
             var actions: [AccessPanel.Action] = []
             panel.onAction = { actions.append($0) }
-            let states: [AccessSetup.Phase] = [.intro, .settings, .waiting, .checking, .denied,
+            let states: [AccessSetup.Phase] = [.intro, .settings, .searching, .waiting, .checking, .denied,
                                                .changed, .unavailable, .verified]
             for phase in states {
                 panel.update(phase)
@@ -62,8 +62,20 @@ import AppKit
                     for child in v.subviews { visit(child) }
                 }
                 visit(content)
+                if phase == .waiting {
+                    guard let retry = buttons.first(where: { $0.keyEquivalent == "\r" }) else {
+                        print("FAIL no eligible NTFS drive left the default button disabled")
+                        exit(1)
+                    }
+                    actions = []
+                    precondition(retry.title == language(.detectAgain))
+                    retry.performClick(nil)
+                    precondition(actions == [.verify], "Rescan must not grant access or open System Settings")
+                    precondition(fields.contains { $0.contains(language(.later)) && $0.contains("NTFS") })
+                }
                 precondition(fields.contains { $0.contains(language(.allVolumes)) })
-                precondition(fields.contains(language(phase == .verified ? .verified : .accessTitle)))
+                let heading: Phrase = phase == .verified ? .verified : (phase == .waiting ? .connectDrive : .accessTitle)
+                precondition(fields.contains(language(heading)))
                 if language == .english {
                     let strings = fields + buttons.map { $0.title }
                     precondition(strings.allSatisfy { $0.range(of: #"\p{script=Han}"#, options: .regularExpression) == nil })
@@ -72,11 +84,11 @@ import AppKit
                 for b in buttons { b.performClick(nil) }
                 precondition(actions.contains(.finish) == (phase == .verified))
                 precondition(actions.contains(.settings) == (phase != .verified && phase != .checking))
-                precondition(actions.contains(.verify) == ![.waiting,.checking,.verified].contains(phase))
+                precondition(actions.contains(.verify) == ![.searching,.checking,.verified].contains(phase))
                 precondition(actions.contains(.later) && actions.contains(.locate))
             }
             // Returning from the verified state is a transition check, not a
-            // ninth screen. It must not overwrite the original intro image.
+            // separate screen. It must not overwrite the original intro image.
             panel.update(.intro)
             func buttonTitles(_ view: NSView) -> [String] {
                 if view.isHidden { return [] }
@@ -86,6 +98,6 @@ import AppKit
             let labels = buttonTitles(panel.window.contentView!)
             precondition(labels.contains(language(.openSettings)) && !labels.contains(language(.finish)))
         }
-        print("PASS \(language.rawValue) 16 setup renders, buttons, verification, retries and return to welcome")
+        print("PASS \(language.rawValue) 18 setup renders, buttons, verification, retries and return to welcome")
     }
 }

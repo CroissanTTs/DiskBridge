@@ -11,7 +11,11 @@ namespace direct {
 inline constexpr char service[]="app.diskbridge.direct.access";
 inline constexpr char workerID[]="app.diskbridge.direct.volume";
 inline constexpr char menuBinary[]="/Applications/Disk Bridge.app/Contents/MacOS/Disk Bridge";
+#if defined(DISKBRIDGE_DRAG)
+inline constexpr char workerBinary[]="/Library/PrivilegedHelperTools/DiskBridge Access.app/Contents/Helpers/DiskBridgeVolume";
+#else
 inline constexpr char workerBinary[]="/Applications/Disk Bridge.app/Contents/Helpers/DiskBridgeVolume";
+#endif
 inline bool validHash(std::string_view s) {
     return s.size()==40 && s.find_first_not_of("0123456789abcdefABCDEF")==s.npos;
 }

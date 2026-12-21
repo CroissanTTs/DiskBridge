@@ -86,17 +86,23 @@ def main():
                     output = temp / language / test
                     output.mkdir(parents=True)
                     run(exe, icon, output, *args, language)
-                    count = {"access_panel": 16, "settings": 18, "render": 24}[test]
+                    count = {"access_panel": 18, "settings": 18, "render": 24}[test]
                     need(len(list(output.glob("*.png"))) == count, "Missing or duplicate localized render")
             else:
                 run(exe, *args)
             if test == "tray":
-                run(exe, "--pending-setup")
                 # The isolated worker run uses this same test binary as the
                 # synthetic volume process. It cannot claim or open a device.
                 helper = temp / "Contents/Helpers/DiskBridgeVolume"
                 helper.parent.mkdir(parents=True)
                 os.link(exe, helper)
+                # A stopped AppKit run loop can end an async test with status
+                # zero before the final assertion. Require the success marker.
+                pending = subprocess.run([exe, temp, "--pending-setup"], cwd=ROOT,
+                                         stdout=subprocess.PIPE, text=True, timeout=45)
+                print(pending.stdout, end="", flush=True)
+                pending.check_returncode()
+                need("PASS empty inventory" in pending.stdout, "First-run test exited early")
                 run(exe, temp, "--eject")
                 run(exe, temp, "--mixed-eject")
                 run(exe, temp, "--failed-eject")

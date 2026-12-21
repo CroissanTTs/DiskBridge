@@ -12,7 +12,11 @@ struct Application {
         #endif
         let app=NSApplication.shared
         app.setActivationPolicy(.accessory)
+        #if DISKBRIDGE_DRAG
+        let delegate=FirstRun()
+        #else
         let delegate=Tray()
+        #endif
         app.delegate=delegate
         withExtendedLifetime(delegate){app.run()}
     }

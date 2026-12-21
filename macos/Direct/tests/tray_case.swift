@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 import AppKit
 import ServiceManagement
+import Synchronization
 import UserNotifications
 
 @MainActor private final class TestLogin: LoginRegistration {
@@ -13,19 +14,23 @@ import UserNotifications
 /// No system login item, genuine device, mount or eject is involved.
 @main struct TrayCases {
     @MainActor static func main() async throws {
+        if CommandLine.arguments.last == "--check-access" {
+            guard Array(CommandLine.arguments.dropFirst()) == ["disk9900s1", "124", "123", "--check-access"] else { exit(1) }
+            return
+        }
         if CommandLine.arguments.count == 4 {
             try volumeFixture()
             return
         }
         _ = NSApplication.shared
         NSApp.setActivationPolicy(.prohibited)
-        let unverified = CommandLine.arguments.dropFirst().first == "--pending-setup"
+        let unverified = CommandLine.arguments.last == "--pending-setup"
         let native = CommandLine.arguments.last == "--native-eject"
         let eject = CommandLine.arguments.last == "--eject"
         let multiple = CommandLine.arguments.last == "--mixed-eject"
         let late = CommandLine.arguments.last == "--failed-eject"
         let active = eject || multiple || late || (CommandLine.arguments.count == 2 && !unverified && !native)
-        if active {
+        if active || unverified {
             // A private copy of this test binary must be the only worker a
             // synthetic NTFS listing could start. Do not try an installed app.
             let base = Bundle.main.bundleURL.resolvingSymlinksInPath()
@@ -67,16 +72,22 @@ import UserNotifications
             var removed = Set<String>()
         }
         let attempts = Attempts()
+        let setupDrive = Mutex<String?>(nil)
+        let releaseInventory = DispatchSemaphore(value: 0)
         let log = EjectDiagnostics { entry in
             multiple && entry.volume.media != 125 ? [] : ["WPS Office"]
         }
         log.notifications.transport = .init(settings: { .authorized }, request: { false },
             add: { attempts.alerts.append($0) }, remove: { attempts.removed.insert($0) })
         let tray = Tray(item: item, preferences: prefs, startup: start, readVolumes: {
-            var devices = [TrayVolume(child: .init(whole: "disk9900", device: "disk9900s1", apfs: !active),
+            let simulated = setupDrive.withLock { $0 }
+            if unverified && simulated == nil { return [] }
+            if simulated == "slow" { _ = releaseInventory.wait(timeout: .now() + 18) }
+            let ntfs = active || simulated == "NTFS" || simulated == "slow"
+            var devices = [TrayVolume(child: .init(whole: "disk9900", device: "disk9900s1", apfs: !ntfs),
                         connection: 123, media: 124, name: "Sample", mount: "/Volumes/Sample",
-                        format: active ? "NTFS" : "APFS", readOnly: active, blocked: false, session: nil,
-                        mountedBy: active ? "ntfs" : "apfs")]
+                        format: ntfs ? "NTFS" : "APFS", readOnly: ntfs, blocked: false, session: nil,
+                        mountedBy: ntfs ? "ntfs" : "apfs")]
             if multiple {
                 devices.append(TrayVolume(child: .init(whole: "disk9900", device: "disk9900s2", apfs: false),
                     connection: 123, media: 125, name: "Backup", mount: "/Volumes/Backup",
@@ -116,6 +127,55 @@ import UserNotifications
             precondition(!prefs.bool(forKey: scope.key) && toggle.state == .off)
             switchLanguage(.traditional, from: window)
             precondition(setup.isVisible && !prefs.bool(forKey: scope.approvedKey))
+            switchLanguage(.english, from: setup)
+            func button(_ title: String) -> NSButton? {
+                func find(_ view: NSView) -> NSButton? {
+                    guard !view.isHidden else { return nil }
+                    if let b = view as? NSButton, b.title == title && b.isEnabled { return b }
+                    for child in view.subviews {
+                        if let match = find(child) { return match }
+                    }
+                    return nil
+                }
+                return find(setup.contentView!)
+            }
+            // Unlike performClick, sendAction won't stop the async main run
+            // loop when the button animates inside this headless test.
+            func press(_ title: String) {
+                let b = button(title)!
+                precondition(b.sendAction(b.action, to: b.target))
+            }
+            press("Verify Access")
+            try await eventually("no drive left setup stuck") { button("Rescan") != nil }
+            setupDrive.withLock { $0 = "APFS" }
+            press("Rescan")
+            precondition(button("Rescan") == nil)
+            try await eventually("APFS is not an eligible NTFS drive") { button("Rescan") != nil }
+            precondition(button("Finish & Enable") == nil && !prefs.bool(forKey: scope.approvedKey))
+            setupDrive.withLock { $0 = "slow" }
+            press("Rescan")
+            try await eventually("stalled inventory left the verification button disabled", attempts: 390) {
+                button("Verify Access") != nil
+            }
+            setupDrive.withLock { $0 = "APFS" }
+            releaseInventory.signal()
+            try await Task.sleep(for: .milliseconds(500))
+            precondition(button("Verify Access") != nil && button("Finish & Enable") == nil)
+            press("Set Up Later")
+            precondition(!setup.isVisible && !prefs.bool(forKey: scope.key))
+            toggle.state = .on
+            precondition(toggle.sendAction(toggle.action, to: toggle.target) && setup.isVisible)
+            press("Verify Access")
+            try await eventually("setup could not be resumed") { button("Rescan") != nil }
+            setupDrive.withLock { $0 = "NTFS" }
+            NSWorkspace.shared.notificationCenter.post(name: NSWorkspace.didMountNotification, object: nil)
+            try await eventually("attaching an eligible drive did not resume verification") {
+                button("Finish & Enable") != nil
+            }
+            precondition(!prefs.bool(forKey: scope.approvedKey) && !prefs.bool(forKey: scope.key))
+            setup.performClose(nil)
+            precondition(!setup.isVisible && !prefs.bool(forKey: scope.approvedKey))
+            print("PASS empty inventory, APFS rescan, timeout, stale response, defer, resume and NTFS arrival without enabling writes")
             print("PASS quiet login and live first-run language selection without granting access")
             return
         }
@@ -298,8 +358,8 @@ import UserNotifications
         print("PASS hidden login, reopen in English, independent switches, unchanged volume and eject actions")
     }
 
-    @MainActor private static func eventually(_ message: String, _ predicate: () -> Bool) async throws {
-        for _ in 0..<100 {
+    @MainActor private static func eventually(_ message: String, attempts: Int = 100, _ predicate: () -> Bool) async throws {
+        for _ in 0..<attempts {
             if predicate() { return }
             try await Task.sleep(for: .milliseconds(30))
         }

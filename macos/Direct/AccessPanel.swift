@@ -146,7 +146,7 @@ private final class AccessBackground: NSView {
     func update(_ step: AccessSetup.Phase) {
         phase = step
         let verified = step == .verified || step == .complete
-        let pending = step == .waiting || step == .checking
+        let pending = step == .searching || step == .checking
         title.stringValue = verified ? language(.verified) : language(.accessTitle)
         let item = verified ? "checkmark.shield.fill" : "externaldrive.badge.checkmark"
         symbol.image = NSImage(systemSymbolName: item, accessibilityDescription: nil)?
@@ -158,8 +158,12 @@ private final class AccessBackground: NSView {
             status.stringValue = language(.accessIntro)
         case .settings:
             status.stringValue = language(.accessSettings)
+        case .searching:
+            status.stringValue = language(.searching)
         case .waiting:
+            title.stringValue = language(.connectDrive)
             status.stringValue = language(.accessWaiting)
+            status.textColor = .labelColor
         case .checking:
             status.stringValue = language(.accessChecking)
         case .denied:
@@ -172,11 +176,17 @@ private final class AccessBackground: NSView {
         case .verified, .complete:
             status.stringValue = language(.accessReady)
         }
-        let first = step == .intro
-        let open = first ? language(.openSettings) : language(.reopenSettings)
-        primary.title = verified ? language(.finish) : (first ? open : (pending ? language(.waiting) : language(.verify)))
+        let action: Phrase = switch step {
+        case .intro: .openSettings
+        case .searching: .detecting
+        case .waiting: .detectAgain
+        case .checking: .checkingAccess
+        case .verified, .complete: .finish
+        default: .verify
+        }
+        primary.title = language(action)
         primary.isEnabled = !pending
-        secondary.title = first ? language(.alreadyEnabled) : open
+        secondary.title = language(step == .intro ? .alreadyEnabled : .reopenSettings)
         secondary.isHidden = verified
         secondary.isEnabled = step != .checking
         primary.sizeToFit()
@@ -203,7 +213,7 @@ private final class AccessBackground: NSView {
         if phase == .checking || phase == .complete { return }
         let open = (sender === primary) == (phase == .intro)
         if open { onAction?(.settings) }
-        else if phase != .waiting { onAction?(.verify) }
+        else if phase != .searching { onAction?(.verify) }
     }
 }
 

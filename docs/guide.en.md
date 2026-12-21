@@ -29,8 +29,12 @@ The current updater accepts only the original public build 51. If you have build
 1. Follow the macOS installer prompts. The app goes in `/Applications/Disk Bridge.app`. Disk Bridge requests login startup for the current user and includes an on-demand disk service. Finishing a new installation copies files. Automatic writing still needs your approval.
 2. Open **Disk Bridge**. Choose a language in the upper-right corner. Read the access notice and select **Open System Settings…**. Open **Privacy & Security → Full Disk Access**. Grant access only to **DiskBridge Access**. The service needs direct access to the NTFS partition. This is a broad permission that also covers other protected files. [Apple’s privacy settings guide](https://support.apple.com/guide/mac-help/change-privacy-security-settings-mchl211c911f/mac)
 3. Missing from the list? Click **Show in Finder** and add `/Library/PrivilegedHelperTools/DiskBridge Access.app`. You can click **Reopen Settings…** to return to Settings.
-4. Connect an eligible external NTFS data drive. Click **Verify Access**. This step checks access read-only. With no drive connected, choose **Set Up Later**. Resume from **Open Menu → Continue Disk Access Setup…**.
+4. Connect an eligible external NTFS data drive. Click **Verify Access** to run a read-only check.
 5. After verification, click **Finish & Enable**. This enables automatic writes for **every eligible external NTFS data volume** that passes the checks. If the drive changed during setup, verify the new connection again.
+
+**You can install without a drive.** Click **Set Up Later** or press Esc. Automatic writing stays off. Once you have a drive, right-click the menu bar icon and select **Continue Disk Access Setup…**. If you hid the icon, open Disk Bridge from Spotlight and use **Drive Menu** in Settings.
+
+If build 52 shows a disabled **Waiting…** button, you can also leave the window open. The read-only check starts automatically when you connect an eligible external NTFS drive. APFS and exFAT drives won’t start this check. You don’t need to reformat a drive for setup.
 
 <img src="direct/en/setup-intro-light.png" width="410" alt="Access setup. The lower right button opens System Settings."> <img src="direct/en/setup-verified-dark.png" width="410" alt="After verification, the lower right button finishes setup and enables automatic writes.">
 

@@ -33,7 +33,7 @@ BUNDLE = "app.diskbridge.direct"
 WORKER_ID = BUNDLE + ".volume"
 PKG = BUNDLE + ".install"
 VERSION = "0.4.0"
-BUILD = 52
+BUILD = 55
 LANGUAGES = ("en", "zh-Hans", "zh-Hant")
 RESOURCES = HERE / "Resources"
 MIN_OS = "26.4"
@@ -92,7 +92,7 @@ def write_localized_info(contents, info, prompts):
         path.write_bytes(plistlib.dumps(descriptions, fmt=plistlib.FMT_BINARY))
 
 
-def build(root, work, trial):
+def build(root, work, trial, *, image=None):
     prompts = {language: privacy_text(language) for language in LANGUAGES}
     for app, binary, identifier, title, kind in (
         (MENU, MENU_BINARY.name, BUNDLE, "Disk Bridge", "LSUIElement"),
@@ -136,7 +136,14 @@ def build(root, work, trial):
         "-DDISKBRIDGE_NTFS_LOCAL_LAB=OFF", "-DDISKBRIDGE_DIRECT_IO=ON",
         "-DDISKBRIDGE_QUEUE_TRIAL=" + ("ON" if trial else "OFF"))
     run("cmake", "--build", output, "--parallel", "4", "--target", "bridgefs")
-    worker = root / WORKER
+    parts = {}
+    if image is not None:
+        import drag_service
+        common.append("-DDISKBRIDGE_DRAG")
+        libs.extend(["-framework", "Security"])
+        worker = root / drag_service.WORKER
+    else:
+        worker = root / WORKER
     worker.parent.mkdir()
     flags = ["-DDISKBRIDGE_DIRECT_TRIAL", "-DDISKBRIDGE_QUEUE_TRIAL", "-I", trial] if trial else []
     run(*common, *flags, HERE / "Volume.cpp", output / "native/libbridgefs.a", *libs, "-o", worker)
@@ -144,7 +151,19 @@ def build(root, work, trial):
     run(*common, '-DDB_WORKER_HASH="' + seal + '"', HERE / "Access.cpp", *libs,
         "-o", root / ACCESS / "Contents/MacOS/DiskBridgeAccess")
     sign(root / ACCESS, SERVICE)
+    metadata(root / DAEMON, {
+        "Label": SERVICE,
+        "ProgramArguments": [str(Path("/") / ACCESS / "Contents/MacOS/DiskBridgeAccess")],
+        "AssociatedBundleIdentifiers": [BUNDLE],
+        "MachServices": {SERVICE: True}, "UserName": "root", "ProcessType": "Interactive",
+    })
     swift = ["-D", "DISKBRIDGE_DIRECT_TRIAL"] if trial else []
+    if image is not None:
+        import drag
+        for entry in (root / "Library").rglob("*"):
+            entry.chmod(0o755 if entry.is_dir() or entry.parent.name in ("MacOS", "Helpers") else 0o644)
+        parts, files, prior, old, prior_seal = drag_service.prepare(work, root, image.upgrade_from)
+        swift.extend(drag.configure(work, root / MENU, parts, files, prior, old, prior_seal))
     run("xcrun", "swiftc", "-swift-version", "6", "-parse-as-library", "-O", "-warnings-as-errors",
         "-module-name", "DiskBridgeMenu", "-target", ARCH + "-apple-macosx" + MIN_OS, "-D", "DISKBRIDGE_DIRECT", *swift,
         ROOT / "macos/Common/Access.swift", ROOT / "macos/HostShared/Selection.swift",
@@ -158,16 +177,10 @@ def build(root, work, trial):
         HERE / "Startup.swift", HERE / "MenuPresence.swift", HERE / "SettingsPanel.swift",
         HERE / "Tray.swift", "-o", root / MENU_BINARY)
     sign(root / MENU, BUNDLE)
-    metadata(root / DAEMON, {
-        "Label": SERVICE,
-        "ProgramArguments": [str(Path("/") / ACCESS / "Contents/MacOS/DiskBridgeAccess")],
-        "AssociatedBundleIdentifiers": [BUNDLE],
-        "MachServices": {SERVICE: True}, "UserName": "root", "ProcessType": "Interactive",
-    })
     for entry in root.rglob("*"):
         need(not entry.is_symlink(), "Unexpected symlink")
         entry.chmod(0o755 if entry.is_dir() or entry.parent.name in ("MacOS", "Helpers") else 0o644)
-    return seal
+    return parts if image is not None else seal
 
 
 def manifest(root, menu=MENU, *, predecessor=False):
@@ -450,15 +463,35 @@ def package(stage, scripts, output, identifier, root=None):
     return part / "Payload"
 
 
+def save_artifacts(artifacts, location, name, args):
+    checks = []
+    for file in artifacts:
+        digest = hashlib.sha256(file.read_bytes()).hexdigest()
+        checks.append(digest + "  " + file.name)
+        if not args.verify_only:
+            shutil.copyfile(file, location / file.name)
+        print(f"Verified {file.name} ({file.stat().st_size} bytes)")
+    if args.verify_only:
+        return
+    suffix = ".dmg.sha256" if args.dmg else ".sha256"
+    (location / (name + suffix)).write_text("\n".join(checks) + "\n")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--verify-only", action="store_true",
                         help="Validate the full installer and uninstaller without saving any packages")
     parser.add_argument("--trial", type=Path, help="Local test policy directory, never distributed")
-    parser.add_argument("--upgrade-from", type=Path, help="Produce an update for one exact, verified earlier package")
+    parser.add_argument("--upgrade-from", type=Path, help="Target one exact earlier .pkg or, with --dmg, .dmg")
+    parser.add_argument("--dmg", action="store_true",
+                        help="Build a drag-to-Applications image with on-demand NTFS service setup.")
     parser.add_argument("--migrate-trial", action="store_true",
                         help="Local only. Update a pinned private build 48 and require new whole-volume consent")
     args = parser.parse_args()
+    if args.dmg:
+        need(not args.trial and not args.migrate_trial, "Disk images are for public builds only")
+        import drag
+        drag.require_layout_tools()
     if args.migrate_trial:
         need(args.upgrade_from and not args.trial and
              ROOT / ".scratch" in args.upgrade_from.resolve(strict=True).parents,
@@ -473,11 +506,16 @@ def main():
         location = ROOT / ".scratch" / "direct-private-migration"
     if not args.verify_only:
         location.mkdir(parents=True, exist_ok=True)
-    name = artifact_name(bool(trial), bool(args.upgrade_from), args.migrate_trial)
+    name = artifact_name(bool(trial), bool(args.upgrade_from) and not args.dmg, args.migrate_trial)
     (ROOT / ".work").mkdir(exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="direct-", dir=ROOT / ".work") as temp:
         stage = Path(temp)
         root = stage / "root"
+        if args.dmg:
+            parts = build(root, stage, None, image=args)
+            artifact = drag.build_image(stage, root / MENU, name, parts)
+            save_artifacts([artifact], location, name, args)
+            return
         seal = build(root, stage, trial)
         files = manifest(root)
         update = None
@@ -536,16 +574,8 @@ def main():
                  "Unexpected test, timing or scope code in the public worker")
         removal(stage / "remove", files)
         package(stage, stage / "remove", uninstaller, BUNDLE + ".remove")
-        checks = []
-        for file in (installer, uninstaller):
-            digest = hashlib.sha256(file.read_bytes()).hexdigest()
-            checks.append(digest + "  " + file.name)
-            if not args.verify_only:
-                shutil.copyfile(file, location / file.name)
-            print(f"Verified {file.name} ({file.stat().st_size} bytes)")
-        if args.verify_only:
-            return
-        (location / (name + ".sha256")).write_text("\n".join(checks) + "\n")
+        artifacts = [installer, uninstaller]
+        save_artifacts(artifacts, location, name, args)
 
 
 if __name__ == "__main__":

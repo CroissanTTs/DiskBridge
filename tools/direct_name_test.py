@@ -160,12 +160,12 @@ record_launchctl() {
 
     def test_explain_permissions_before_and_after_copy(self):
         labels = {
-            "zh-Hans": ("完全磁盘访问", "验证权限", "完成并启用", "移除 Disk Bridge"),
-            "zh-Hant": ("完全取用磁碟", "驗證權限", "完成並啟用", "移除 Disk Bridge"),
-            "en": ("Full Disk Access", "Verify Access", "Finish & Enable", "Remove Disk Bridge"),
+            "zh-Hans": ("完全磁盘访问", "验证权限", "完成并启用", "移除 Disk Bridge", "稍后设置"),
+            "zh-Hant": ("完全取用磁碟", "驗證權限", "完成並啟用", "移除 Disk Bridge", "稍後設定"),
+            "en": ("Full Disk Access", "Verify Access", "Finish & Enable", "Remove Disk Bridge", "Set Up Later"),
         }
         self.assertEqual(set(direct.LANGUAGES), set(labels))
-        for locale, (access, verify, finish, title) in labels.items():
+        for locale, (access, verify, finish, title, later) in labels.items():
             folder = direct.HERE / "Resources" / (locale + ".lproj")
             for page in ("welcome", "conclusion", "remove", "removed"):
                 body = html_tools.unescape((folder / (page + ".html")).read_text())
@@ -175,7 +175,7 @@ record_launchctl() {
                 for expected in ("Disk Bridge", "DiskBridge Access"):
                     self.assertIn(expected, body)
                 if page in ("welcome", "conclusion"):
-                    for phrase in (access, verify, finish, "Spotlight", "NTFS"):
+                    for phrase in (access, verify, finish, later, "Spotlight", "NTFS"):
                         self.assertIn(phrase, body)
                 else:
                     self.assertNotIn(finish, body)

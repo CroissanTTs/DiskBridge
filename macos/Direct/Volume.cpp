@@ -3,6 +3,9 @@
 // descriptor. Never give a file descriptor, disk path or RPC key to the UI.
 #include "Takeover.hpp"
 #include "KernelMount.hpp"
+#ifdef DISKBRIDGE_DRAG
+#include "MenuIdentity.hpp"
+#endif
 #include <charconv>
 #include <sysexits.h>
 #ifdef DISKBRIDGE_DIRECT_TRIAL
@@ -195,8 +198,13 @@ static int run(const MediaID& id) {
 int main(int argc,char**argv)try {
     using namespace direct;
     const bool checking=argc==5 && std::string_view(argv[4])=="--check-access";
-    if((argc!=4 && !checking) || getuid()==0 || geteuid()!=getuid() || !installed(getpid(),workerBinary) ||
-       !installed(getppid(),menuBinary))return EX_NOPERM;
+    if((argc!=4 && !checking) || getuid()==0 || geteuid()!=getuid() || !installed(getpid(),workerBinary))
+        return EX_NOPERM;
+#if defined(DISKBRIDGE_DRAG)
+    if(!approvedMenu(getppid()))return EX_NOPERM;
+#else
+    if(!installed(getppid(),menuBinary))return EX_NOPERM;
+#endif
     signal(SIGPIPE,SIG_IGN);
     // A read-only permission probe has no mount or journal to drain. Let
     // the assistant's timeout stop a stalled probe even during XPC.

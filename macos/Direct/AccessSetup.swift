@@ -36,12 +36,13 @@ enum AccessScope {
 /// Opening Settings is not evidence of access. Only the installed broker's
 /// read-only check on a live external NTFS attachment can unlock Finish.
 struct AccessSetup {
-    enum Phase { case intro, settings, waiting, checking, denied, changed, unavailable, verified, complete }
+    enum Phase { case intro, settings, searching, waiting, checking, denied, changed, unavailable, verified, complete }
     enum Result: Sendable { case granted, denied, changed, unavailable }
     private(set) var phase: Phase
     private var generation: UInt64 = 0
     private var confirming = false
     var complete: Bool { phase == .complete }
+    var wantsDrive: Bool { phase == .searching || phase == .waiting }
 
     init(complete: Bool = false) { phase = complete ? .complete : .intro }
 
@@ -51,10 +52,13 @@ struct AccessSetup {
     }
     mutating func verify() {
         guard !complete && phase != .checking && phase != .verified else { return }
-        phase = .waiting
+        phase = .searching
     }
     mutating func begin(attached: Bool) -> UInt64? {
-        guard phase == .waiting && attached else { return nil }
+        guard wantsDrive else { return nil }
+        // A successful inventory with no eligible drive is an actionable
+        // result. Keep listening for mounts without starting a permission check.
+        guard attached else { phase = .waiting; return nil }
         confirming = false
         generation &+= 1
         phase = .checking
@@ -79,7 +83,7 @@ struct AccessSetup {
         return generation
     }
     mutating func catalogUnavailable() {
-        if phase == .waiting { phase = .unavailable }
+        if wantsDrive { phase = .unavailable }
     }
     mutating func postpone() {
         guard !complete else { return }
@@ -94,9 +98,17 @@ struct AccessSetup {
 // Only the system broker opens a device. The child has a fixed identity,
 // accepts no user path and exits before releasing its verification result.
 enum AccessCheck {
+    static var worker: URL {
+        #if DISKBRIDGE_DRAG && !DISKBRIDGE_SETUP_TESTS
+        URL(fileURLWithPath: "/" + InstallPlan.helper + "/Contents/Helpers/DiskBridgeVolume")
+        #else
+        Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers/DiskBridgeVolume")
+        #endif
+    }
+
     static func run(device: String, media: UInt64, connection: UInt64) -> AccessSetup.Result {
         let job = Process()
-        job.executableURL = Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers/DiskBridgeVolume")
+        job.executableURL = worker
         job.arguments = [device, String(media), String(connection), "--check-access"]
         job.environment = ["PATH": "/usr/bin:/bin:/usr/sbin:/sbin", "LC_ALL": "C"]
         job.standardInput = FileHandle.nullDevice

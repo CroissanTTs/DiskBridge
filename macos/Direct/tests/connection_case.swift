@@ -16,6 +16,29 @@ struct DirectCheck {
         }
         var schedule = Connections()
         let d = sample()
+        var setup = SetupDrives()
+        setup.observe([])
+        precondition(!setup.available && !setup.shouldOffer)
+        setup.observe([sample(blocked: true), sample(driver: "nfs"), sample(driver: "volisle"),
+                       sample(readOnly: false), sample(0), sample(14, 14)])
+        precondition(!setup.available && !setup.shouldOffer)
+        setup.observe([d, d, sample(43)])
+        precondition(setup.available && setup.shouldOffer)
+        setup.acknowledge()
+        precondition(setup.available && !setup.shouldOffer)
+        setup.invalidate()
+        precondition(!setup.available && !setup.shouldOffer)
+        // A temporary gap, rename or another partition on the same physical
+        // connection must not re-prompt. A new IOKit connection can.
+        setup.observe([sample(60, d.connection)])
+        precondition(setup.available && !setup.shouldOffer)
+        setup.observe([sample(60, 73)])
+        precondition(setup.shouldOffer)
+        setup.observe([d, sample(60, 73), sample(74, 80)])
+        setup.acknowledge()
+        setup.observe([sample(74, 80)])
+        precondition(!setup.shouldOffer)
+        print("PASS eligible physical connections, blocked/foreign volumes, duplicate mounts, multiple partitions and replug")
         precondition(schedule.admit([d], enabled: false).isEmpty)
         for v in [sample(0), sample(41, 0), sample(driver: "diskbridgentfs"), sample(driver: "volisle"),
                   sample(driver: "nfs"), sample(readOnly: false), sample(blocked: true)] {
