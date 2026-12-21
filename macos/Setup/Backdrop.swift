@@ -1,82 +1,220 @@
 // SPDX-License-Identifier: MIT
-// Finder owns the two draggable icons and their names. Draw only the layout
-// below them. The raster size is twice the Finder window's size in points.
+// Render examples from local, offscreen AppKit controls. No screen capture,
+// Finder automation, user window content or installation action is involved.
 import AppKit
 
 let args = CommandLine.arguments
 #if SETUP_LAYOUT_PREVIEW
-precondition(args.count == 5)
+precondition(args.count == 6)
 #else
 precondition(args.count == 4)
 #endif
-let dim = NSSize(width: 640, height: 458)
-let raster = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 1280, pixelsHigh: 916,
-    bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
-    colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
-raster.size = dim
-let ctx = NSGraphicsContext(bitmapImageRep: raster)!
-NSGraphicsContext.saveGraphicsState()
-NSGraphicsContext.current = ctx
+let host = NSApplication.shared
+host.setActivationPolicy(.prohibited)
+host.appearance = NSAppearance(named: .aqua)
+#if SETUP_LAYOUT_PREVIEW
+let appIcon = NSImage(contentsOfFile: args[4])!
+#endif
+// Window height includes up to 124 pt of Finder controls.
+#if SETUP_LAYOUT_PREVIEW
+let dim = NSSize(width: 912, height: 348)
+#else
+let dim = NSSize(width: 912, height: 404)
+#endif
 
 func color(_ hex: UInt32) -> NSColor {
     NSColor(srgbRed: CGFloat(hex >> 16) / 255, green: CGFloat((hex >> 8) & 255) / 255,
             blue: CGFloat(hex & 255) / 255, alpha: 1)
 }
+let ink = color(0x15344B), accent = color(0x067A7B), muted = color(0x506879)
+let pointer = color(0xEB622E)
 
-func box(_ x: CGFloat, _ y: CGFloat, _ width: CGFloat, _ height: CGFloat, _ r: CGFloat, _ fill: NSColor) {
-    fill.setFill()
-    NSBezierPath(roundedRect: NSRect(x: x, y: dim.height - y - height, width: width, height: height),
-                 xRadius: r, yRadius: r).fill()
+func area(_ x: CGFloat, _ y: CGFloat, _ w: CGFloat, _ h: CGFloat) -> NSRect {
+    NSRect(x: x, y: dim.height - y - h, width: w, height: h)
 }
-
+func box(_ rect: NSRect, _ r: CGFloat, _ fill: NSColor) {
+    fill.setFill()
+    NSBezierPath(roundedRect: rect, xRadius: r, yRadius: r).fill()
+}
 func type(_ text: String, _ x: CGFloat, _ y: CGFloat, _ font: CGFloat, _ weight: NSFont.Weight,
           _ ink: NSColor, center: Bool = false) {
     let attrs: [NSAttributedString.Key: Any] = [.font: NSFont.systemFont(ofSize: font, weight: weight),
                                                 .foregroundColor: ink]
     let size = text.size(withAttributes: attrs)
     let pt = NSPoint(x: center ? x - size.width / 2 : x, y: dim.height - y - size.height)
+    precondition(pt.x >= 20 && pt.x + size.width <= dim.width - 20 && y >= 0 && y + size.height <= 312,
+                 "Clipped text: \(text)")
     text.draw(at: pt, withAttributes: attrs)
 }
-let ink = color(0x15344B), accent = color(0x137677)
-NSGradient(starting: color(0xF0FAFA), ending: color(0xFBFCFE))!.draw(
-    in: NSRect(origin: .zero, size: dim), angle: -90)
-type("Disk Bridge", 36, 27, 26, .semibold, ink)
-box(453, 30, 151, 28, 14, color(0xE1F1F2))
-type("macOS  ·  \(args[2]) (\(args[3]))", 528, 36, 12, .medium, accent, center: true)
-box(36, 82, 568, 1, 0, color(0xD8EBEE))
-for x in [CGFloat(167), 473] {
-    box(x - 75, 114, 150, 150, 37, color(0xE3F1F4))
-    box(x - 74, 115, 148, 148, 36, color(0xFBFDFE))
+
+struct Example {
+    let image: NSImage
+    let crop, target: NSRect
+    init(_ view: NSView, button: NSButton, height: CGFloat) {
+        view.layoutSubtreeIfNeeded()
+        let bitmap = view.bitmapImageRepForCachingDisplay(in: view.bounds)!
+        view.cacheDisplay(in: view.bounds, to: bitmap)
+        image = NSImage(cgImage: bitmap.cgImage!, size: view.bounds.size)
+        crop = NSRect(x: 0, y: 0, width: view.bounds.width, height: min(height, view.bounds.height))
+        target = view.convert(button.bounds, from: button)
+        precondition(crop.contains(target) && !target.isEmpty)
+    }
+    func draw(at x: CGFloat, top: CGFloat, scale: CGFloat) {
+        let frame = area(x, top, crop.width * scale, crop.height * scale)
+        NSGraphicsContext.saveGraphicsState()
+        let shadow = NSShadow()
+        shadow.shadowColor = ink.withAlphaComponent(0.13)
+        shadow.shadowBlurRadius = 10
+        shadow.shadowOffset = NSSize(width: 0, height: -3)
+        shadow.set()
+        box(frame, 18, .white)
+        NSGraphicsContext.restoreGraphicsState()
+        NSGraphicsContext.saveGraphicsState()
+        NSBezierPath(roundedRect: frame, xRadius: 18, yRadius: 18).addClip()
+        box(frame, 18, color(0xF6F6F7))
+        image.draw(in: frame, from: crop, operation: .sourceOver, fraction: 1)
+        NSGraphicsContext.restoreGraphicsState()
+        func place(_ r: NSRect) -> NSRect {
+            NSRect(x: frame.minX + r.minX * scale, y: frame.minY + r.minY * scale,
+                   width: r.width * scale, height: r.height * scale)
+        }
+        let rect = place(target).insetBy(dx: -4, dy: -4)
+        let outline = NSBezierPath(roundedRect: rect, xRadius: rect.height/2, yRadius: rect.height/2)
+        pointer.setStroke()
+        outline.lineWidth = 2.7
+        outline.stroke()
+        // A pointer belongs to the example image. It is never a Finder item.
+        NSCursor.arrow.image.draw(in: NSRect(x: rect.maxX-19, y: rect.minY-18, width: 29, height: 29))
+    }
 }
-let arrow = NSBezierPath()
-let baseline = dim.height - 189
-arrow.move(to: NSPoint(x: 286, y: baseline))
-arrow.line(to: NSPoint(x: 354, y: baseline))
-arrow.move(to: NSPoint(x: 339, y: baseline + 15))
-arrow.line(to: NSPoint(x: 354, y: baseline))
-arrow.line(to: NSPoint(x: 339, y: baseline - 15))
-arrow.lineWidth = 4
-arrow.lineCapStyle = .round
-arrow.lineJoinStyle = .round
-accent.setStroke()
-arrow.stroke()
-box(36, 308, 568, 1, 0, color(0xD8EBEE))
-type("拖到「应用程序」后打开，接入 NTFS 硬盘时再设置", 320, 325, 15, .medium, ink, center: true)
-type("Drag to Applications and open. Set up when you connect an NTFS drive.", 320, 351, 13, .regular, color(0x476273), center: true)
-box(36, 381, 568, 57, 12, color(0xEAF3F5))
-type("若提示无法验证，先点「完成」。仅在信任来源时，到「隐私与安全性」查看。", 320, 391, 12, .medium, ink, center: true)
-type("If blocked, click Done. Only if you trust the source, check Privacy & Security.", 320, 411, 12, .regular, color(0x39596B), center: true)
+
+func privacySettings() -> Example {
+    let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 344, height: 104),
+                          styleMask: .borderless, backing: .buffered, defer: false)
+    let content = window.contentView!
+    func label(_ text: String, _ x: CGFloat, _ y: CGFloat, _ font: CGFloat,
+               _ weight: NSFont.Weight = .regular, _ shade: NSColor = .labelColor) {
+        let field = NSTextField(labelWithString: text)
+        field.font = .systemFont(ofSize: font, weight: weight)
+        field.textColor = shade
+        field.sizeToFit()
+        field.setFrameOrigin(NSPoint(x: x, y: y))
+        precondition(content.bounds.contains(field.frame))
+        content.addSubview(field)
+    }
+    for (i, c) in [0xFF5F57, 0xFFBD2E, 0x28CA42].enumerated() {
+        let dot = NSBox(frame: NSRect(x: 16 + 16 * i, y: 81, width: 10, height: 10))
+        dot.boxType = .custom
+        dot.fillColor = color(UInt32(c))
+        dot.cornerRadius = 5
+        dot.borderWidth = 0
+        content.addSubview(dot)
+    }
+    label("系统设置", 78, 77, 13, .medium, .secondaryLabelColor)
+    label("›", 140, 74, 18, .medium, .secondaryLabelColor)
+    label("隐私与安全性", 158, 77, 13, .semibold)
+    label("示意图", 282, 78, 12, .medium, .secondaryLabelColor)
+    let divider = NSBox(frame: NSRect(x: 0, y: 69, width: 344, height: 1))
+    divider.boxType = .separator
+    content.addSubview(divider)
+    let row = NSBox(frame: NSRect(x: 13, y: 8, width: 318, height: 54))
+    row.boxType = .custom
+    row.fillColor = .white
+    row.cornerRadius = 11
+    row.borderWidth = 0
+    content.addSubview(row)
+    label("已阻止“Disk Bridge.app”", 22, 35, 13, .medium)
+    label("以保护Mac。", 22, 17, 13, .medium)
+    let button = NSButton(title: "仍要打开", target: nil, action: nil)
+    button.bezelStyle = .rounded
+    button.frame = NSRect(x: 226, y: 21, width: 91, height: 28)
+    content.addSubview(button)
+    return Example(content, button: button, height: content.bounds.height)
+}
+
+let settings = privacySettings()
+func render(scale: Int) -> NSBitmapImageRep {
+    let raster = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(dim.width) * scale, pixelsHigh: Int(dim.height) * scale,
+        bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+        colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
+    raster.size = dim
+    let ctx = NSGraphicsContext(bitmapImageRep: raster)!
+    NSGraphicsContext.saveGraphicsState()
+    NSGraphicsContext.current = ctx
+    NSGradient(starting: color(0xF2FAFB), ending: color(0xFBFCFE))!.draw(
+        in: NSRect(origin: .zero, size: dim), angle: -90)
+    // Two steps. Finder owns both drag targets and the button above the
+    // only illustration. Keep the clickable icon clear of the pictured UI.
+    box(area(16, 12, 434, 298), 22, color(0xE5F3F4))
+    box(area(462, 12, 434, 298), 22, color(0xE5F3F4))
+    func step(_ n: Int, _ center: CGFloat, _ title: String, _ en: String) {
+        let width = title.size(withAttributes: [.font: NSFont.systemFont(ofSize: 17, weight: .semibold)]).width
+        let enWidth = en.size(withAttributes: [.font: NSFont.systemFont(ofSize: 13, weight: .medium)]).width
+        let x = center - (34 + width + 10 + enWidth) / 2
+        box(area(x, 26, 25, 25), 12.5, accent)
+        type(String(n), x + 12.5, 29, 14, .bold, .white, center: true)
+        type(title, x + 34, 26, 17, .semibold, ink)
+        type(en, x + 44 + width, 30, 13, .medium, muted)
+    }
+    step(1, 233, "拖拽安装", "Drag to Applications")
+    step(2, 679, "确认来源可信后双击", "Double-click if trusted")
+
+    let centers = [CGFloat(126), 340]
+    let iconY = CGFloat(135)
+    for x in centers {
+        box(area(x - 69, iconY - 69, 138, 138), 31, color(0xFAFDFE))
+    }
+    let arrow = NSBezierPath()
+    let baseline = dim.height - iconY
+    arrow.move(to: NSPoint(x: 209, y: baseline))
+    arrow.line(to: NSPoint(x: 257, y: baseline))
+    arrow.move(to: NSPoint(x: 244, y: baseline + 13))
+    arrow.line(to: NSPoint(x: 257, y: baseline))
+    arrow.line(to: NSPoint(x: 244, y: baseline - 13))
+    arrow.lineWidth = 4
+    arrow.lineCapStyle = .round
+    arrow.lineJoinStyle = .round
+    accent.setStroke()
+    arrow.stroke()
+    type("从「应用程序」打开 Disk Bridge", 233, 236, 15, .semibold, ink, center: true)
+    type("若提示「无法验证」，先点「完成」，再执行步骤二。", 233, 258, 14, .medium, ink, center: true)
+    type("Open from Applications. If blocked, click Done, then go to step 2.", 233, 281, 12, .medium, muted, center: true)
+    settings.draw(at: 507, top: 176, scale: 1)
+    type("本项目源码见 · Source code at   github.com/CroissanTTs/DiskBridge",
+         679, 288, 12, .medium, muted, center: true)
+    #if SETUP_LAYOUT_PREVIEW
+    let shortcut = NSPoint(x: 679, y: 80)
+    let path = URL(fileURLWithPath: args[5]).standardizedFileURL.path
+    NSWorkspace.shared.icon(forFile: path).draw(in: area(shortcut.x - 64, shortcut.y - 64, 128, 128))
+    type(FileManager.default.displayName(atPath: path), shortcut.x, shortcut.y + 70, 13, .medium, ink, center: true)
+    let icons = [appIcon, NSWorkspace.shared.icon(forFile: "/Applications")]
+    for (i, x) in centers.enumerated() {
+        icons[i].draw(in: area(x - 64, iconY - 64, 128, 128))
+        type(["Disk Bridge", "应用程序"][i], x, iconY + 70, 13, .medium, ink, center: true)
+    }
+    #endif
+    NSGraphicsContext.restoreGraphicsState()
+    return raster
+}
 #if SETUP_LAYOUT_PREVIEW
-// Preview only. Finder provides these icons and localized labels on the DMG.
-let icons = [NSImage(contentsOfFile: args[4])!, NSWorkspace.shared.icon(forFile: "/Applications")]
-for (i, x) in [CGFloat(167), 473].enumerated() {
-    icons[i].draw(in: NSRect(x: x - 54, y: baseline - 54, width: 108, height: 108))
-    type(["Disk Bridge", "应用程序"][i], x, 263, 13, .medium, ink, center: true)
-}
-#endif
+let data = render(scale: 2).representation(using: .png, properties: [:])!
+// Export the right-hand example separately for documentation.
+let detail = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 808, pixelsHigh: 400,
+    bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+    colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
+detail.size = NSSize(width: 404, height: 200)
+NSGraphicsContext.saveGraphicsState()
+NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: detail)!
+let offset = dim.height - detail.size.height
+NSGraphicsContext.current!.cgContext.translateBy(x: 0, y: -offset)
+box(area(0, 0, 404, 200), 0, color(0xE3F0F2))
+type("核对名称后，点「仍要打开」", 30, 16, 15, .semibold, ink)
+settings.draw(at: 30, top: 50, scale: 1)
 NSGraphicsContext.restoreGraphicsState()
-#if SETUP_LAYOUT_PREVIEW
-try raster.representation(using: .png, properties: [:])!.write(to: URL(fileURLWithPath: args[1]))
+let detailURL = URL(fileURLWithPath: args[1]).deletingLastPathComponent().appendingPathComponent("privacy.png")
+try detail.representation(using: .png, properties: [:])!.write(to: detailURL)
 #else
-try raster.tiffRepresentation!.write(to: URL(fileURLWithPath: args[1]))
+let data = NSBitmapImageRep.representationOfImageReps(in: [render(scale: 1), render(scale: 2)],
+                                                      using: .tiff, properties: [:])!
 #endif
+try data.write(to: URL(fileURLWithPath: args[1]))

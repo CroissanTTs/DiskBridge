@@ -512,6 +512,7 @@ def main():
         stage = Path(temp)
         root = stage / "root"
         if args.dmg:
+            name += "-Classic"
             parts = build(root, stage, None, image=args)
             artifact = drag.build_image(stage, root / MENU, name, parts)
             save_artifacts([artifact], location, name, args)
