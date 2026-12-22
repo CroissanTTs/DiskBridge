@@ -4,6 +4,12 @@
 
 **直接在 Mac 的 Finder 開啟、編輯及儲存外接 NTFS 硬碟上的檔案。** 完成首次設定後，Disk Bridge 會自動檢查新接上的硬碟。通過檢查後，就能從卷宗的根目錄存取原有資料夾，無須每次指定硬碟或開啟「終端機」。
 
+[**第 60 版預覽 · 下載 DMG**](https://github.com/CroissanTTs/DiskBridge/releases/tag/v0.4.0-60) · [安裝與移除圖解](https://github.com/CroissanTTs/DiskBridge/blob/v0.4.0-60/docs/DMG-SETUP.md#從-finder-安裝)
+
+只要拖曳一個 App。可從「設定」完整移除，若 App 已移走，也能從 DMG 清理已知殘留。支援全新安裝或從相符的第 56 版升級。第 52 版請先使用原版移除工具。預覽版未經 Apple 公證。
+
+### 穩定版 · 第 52 版
+
 [**首次安裝**](https://github.com/CroissanTTs/DiskBridge/releases/download/v0.4.0-52/DiskBridge-0.4.0-52-mac-arm64.pkg) · [**從組建 51 更新**](https://github.com/CroissanTTs/DiskBridge/releases/download/v0.4.0-52/DiskBridge-0.4.0-52-mac-arm64-UPDATE.pkg) · [移除程式](https://github.com/CroissanTTs/DiskBridge/releases/download/v0.4.0-52/DiskBridge-0.4.0-52-mac-arm64-Remove.pkg) · [設定指南](#首次設定) · [版本說明](https://github.com/CroissanTTs/DiskBridge/releases/tag/v0.4.0-52) · [SHA-256](https://github.com/CroissanTTs/DiskBridge/releases/download/v0.4.0-52/SHA256SUMS.txt)
 
 **v0.4.0 · 組建 52** &nbsp; Apple 晶片 Mac · macOS 26.4 或以上版本 &nbsp; · &nbsp; 安裝檔 3.34 MiB &nbsp; · &nbsp; [MIT](LICENSE)

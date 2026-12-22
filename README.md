@@ -4,6 +4,12 @@
 
 **Open, edit and save files on external NTFS drives in Finder.** After setup, Disk Bridge checks each drive when you plug it in. Eligible data volumes open from the root, so you can work in existing folders without copying files to your Mac first.
 
+[**Build 60 preview · DMG**](https://github.com/CroissanTTs/DiskBridge/releases/tag/v0.4.0-60) · [Install and uninstall](https://github.com/CroissanTTs/DiskBridge/blob/v0.4.0-60/docs/DMG-SETUP.md#install-from-finder)
+
+Drag one app to Applications. Uninstall from Settings or use the DMG to clean up known leftovers. For a fresh installation or a matching build 56 upgrade. Use the original uninstaller before switching from build 52. This preview has no Apple notarization.
+
+### Stable release · Build 52
+
 [**New installation**](https://github.com/CroissanTTs/DiskBridge/releases/download/v0.4.0-52/DiskBridge-0.4.0-52-mac-arm64.pkg) · [**Update from build 51**](https://github.com/CroissanTTs/DiskBridge/releases/download/v0.4.0-52/DiskBridge-0.4.0-52-mac-arm64-UPDATE.pkg) · [Uninstall](https://github.com/CroissanTTs/DiskBridge/releases/download/v0.4.0-52/DiskBridge-0.4.0-52-mac-arm64-Remove.pkg) · [Setup guide](docs/guide.en.md) · [Release notes](https://github.com/CroissanTTs/DiskBridge/releases/tag/v0.4.0-52) · [SHA-256](https://github.com/CroissanTTs/DiskBridge/releases/download/v0.4.0-52/SHA256SUMS.txt)
 
 **v0.4.0 · build 52** &nbsp; Mac with Apple silicon · macOS 26.4+ &nbsp; · &nbsp; 3.34 MiB installer &nbsp; · &nbsp; [MIT](LICENSE)

@@ -4,6 +4,12 @@
 
 **在 Mac 的访达中直接打开、编辑和保存外接 NTFS 硬盘上的文件。** 首次设置后，盘桥会自动检查新接入的硬盘。通过检查就能从卷的根目录使用原来的文件夹，无需逐盘选择或打开终端。
 
+[**第 60 版预览 · 下载 DMG**](https://github.com/CroissanTTs/DiskBridge/releases/tag/v0.4.0-60) · [安装和卸载图解](https://github.com/CroissanTTs/DiskBridge/blob/v0.4.0-60/docs/DMG-SETUP.md#从访达安装)
+
+只拖入一个应用。设置底部可以彻底卸载，主程序已移走时也可以从 DMG 清理已知残留。仅支持全新安装或从匹配的第 56 版直接升级。第 52 版请先使用原版卸载包。预览版未经 Apple 公证。
+
+### 稳定版 · 第 52 版
+
 [**首次安装**](https://github.com/CroissanTTs/DiskBridge/releases/download/v0.4.0-52/DiskBridge-0.4.0-52-mac-arm64.pkg) · [**从第 51 版升级**](https://github.com/CroissanTTs/DiskBridge/releases/download/v0.4.0-52/DiskBridge-0.4.0-52-mac-arm64-UPDATE.pkg) · [卸载](https://github.com/CroissanTTs/DiskBridge/releases/download/v0.4.0-52/DiskBridge-0.4.0-52-mac-arm64-Remove.pkg) · [安装指南](docs/NTFS-DIRECT.md#安装与授权) · [发行说明](https://github.com/CroissanTTs/DiskBridge/releases/tag/v0.4.0-52) · [SHA-256](https://github.com/CroissanTTs/DiskBridge/releases/download/v0.4.0-52/SHA256SUMS.txt)
 
 **v0.4.0 · 第 52 版** &nbsp; Apple 芯片 Mac · macOS 26.4 或更新版本 &nbsp; · &nbsp; 安装包 3.34 MiB &nbsp; · &nbsp; [MIT](LICENSE)
