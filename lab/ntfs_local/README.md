@@ -6,9 +6,11 @@
 
 [外接 SSD 实盘记录](../../docs/NTFS-LOCAL.md)使用单独的本机测试程序。只想核对两轮速度时，可在仓库根目录执行 `python3 -B lab/ntfs_local/scorecard.py`，无需构建或生成镜像。
 
+第 57 版扩展了 `local_direct_whole`，覆盖 Windows 系统目录的显示、只读 FinderInfo、目录分页和现有同名文件。实际在访达按卷名打开、单独推出和检查隐藏效果的过程见[第 57 版验证记录](../../docs/bench/direct-57-finder.md)。自动化回归不需要修改访达边栏。
+
 ## 运行条件
 
-在 Apple 芯片 Mac 上使用普通用户、Xcode 命令行工具、CMake 和系统 Python 3。验证环境为 macOS 26.5.1。内置盘临时目录至少需 16 GiB 可用空间。按[构建说明](../../docs/BUILD.md)在仓库的 `.runtime/driver/` 下准备 `mkntfs`、`ntfscp`、`ntfscat`、`ntfsls` 和 `ntfsfix`，只用于独立制作和核验样本。不要以 root 运行或关闭 Python 断言。
+在 Apple 芯片 Mac 上使用普通用户、Xcode 命令行工具、CMake 和系统 Python 3。验证环境为 macOS 26.5.1。内置盘临时目录至少需 16 GiB 可用空间。按[构建说明](../../docs/BUILD.md)在仓库的 `.runtime/driver/` 下准备 `mkntfs`、`ntfscp`、`ntfscat`、`ntfsls`、`ntfsinfo` 和 `ntfsfix`，只用于独立制作和核验样本。不要以 root 运行或关闭 Python 断言。
 
 ## 构建与自动测试
 
@@ -28,6 +30,8 @@ service="$out/$lab/ntfs_local_service"
 可以将环境变量 `DBPROOF_TOOLS` 指向已核实来源的独立 NTFS 测试工具目录，默认使用 `.runtime/driver`。此时也将 `tools/images.py` 的 `--tools` 参数指向同一目录。普通版不依赖这些外部工具。
 
 `local_direct_whole` 使用与安装包相同的导出入口，生成两张同名 NTFS 镜像。两者的逻辑扇区分别为 512 和 4096 字节，共用一个本地日志父目录。测试检查导出路径末尾保留 `DB-整卷` 和 `DB-整卷 1`，在内存中验证只有本次挂载的完整路径能返回对应卷的根目录。测试还会修改原文件、将根目录的临时文件替换到已有子目录、拒绝跨卷和过期文件句柄。重新打开后通过独立程序逐字节核对，同时检查 NTFS 状态。模拟文档使用二进制样本。该测试不挂载系统卷，不运行办公软件。桌面图标名称与推出后是否消失需要另在访达中核对。
+
+`local_direct_label` 以普通文件生成三份 64 MiB 镜像，原始输入只读。它通过内存覆盖层测试独占会话结束后的 NTFS 卷标修改、旧名和镜像校验、无卷标卷、先前文件保存、断写与同步失败。输出副本交给独立工具核验，再逐字节对照主文件表和镜像中第 3 条记录以外的区域。完整范围见[第 58 版验证记录](../../docs/bench/direct-58-rename.md)。
 
 CTest 不会创建系统挂载。`tools/images.py` 还会验证不同扇区和簇大小的 NTFS 镜像。`retention.cpp` 在只读稀疏镜像上验证较大日志整理前后的校验值和损坏检测，不用于测速。`durable.py` 还会在原文件局部修改和连续覆写 48 MiB 收到确认后，立即中断本次临时服务，重开后用独立工具核验。进程中断与真实设备掉电的故障模式不同。
 

@@ -53,8 +53,8 @@ enum MenuIdentity {
     }
 }
 
-/// A single user-initiated system operation. Only the sealed service, worker
-/// and launch configuration are installed. Never modify the Finder copy.
+/// A single user-initiated system operation. Only the sealed broker and
+/// launch configuration are installed. Never modify the Finder copy.
 enum PackageAuthorization {
     static let script = #"""
     set -eu
@@ -63,7 +63,7 @@ enum PackageAuthorization {
     [ -f "$1" ] && [ ! -L "$1" ] || exit 1
     [ "$(/usr/bin/stat -f %z "$1")" -lt 67108864 ] || exit 1
     [ "$(/bin/echo "$3" | /usr/bin/grep -Ec '^[0-9a-f]{40}$')" = 1 ] && [ "${#3}" -eq 40 ] || exit 1
-    case "$4" in Install|Update|Remove) ;; *) exit 1 ;; esac
+    case "$4" in Install|Update|Remove|Clean) ;; *) exit 1 ;; esac
     stage=$(/usr/bin/mktemp -d /private/var/tmp/DiskBridge.XXXXXXXX)
     file="$stage/Component.pkg"
     base=/Library/PrivilegedHelperTools
@@ -84,7 +84,10 @@ enum PackageAuthorization {
     actual=$(/usr/bin/shasum -a 256 "$file" | /usr/bin/cut -d ' ' -f 1)
     [ -n "$actual" ] && [ "$actual" = "$2" ] || exit 1
     [ -d /Library ] && [ ! -L /Library ] && [ ! -L "$base" ] || exit 1
-    if [ "$4" != Remove ]; then
+    if [ "$4" = Clean ]; then
+        # Never manufacture an approval just to remove an orphan.
+        [ ! -e "$record" ] && [ ! -L "$record" ] || exit 1
+    elif [ "$4" != Remove ]; then
         app='/Applications/Disk Bridge.app'
         [ ! -L /Applications ] && [ ! -L "$app" ] && [ -d "$app" ] || exit 1
         /usr/bin/codesign --verify --strict --deep -R="identifier \"app.diskbridge.direct\" and cdhash H\"$3\"" "$app"
@@ -108,7 +111,7 @@ enum PackageAuthorization {
         [ -f "$record" ] && [ ! -L "$record" ] && [ "$(/bin/cat "$record")" = "$3" ] || exit 1
     fi
     /usr/sbin/installer -pkg "$file" -target /
-    if [ "$4" != Remove ]; then /bin/rm "$stage/pin"; fi
+    if [ "$4" = Install ] || [ "$4" = Update ]; then /bin/rm "$stage/pin"; fi
     """#
 
     static let request = """
@@ -162,20 +165,31 @@ struct SetupInstaller: Sendable {
         return version
     }
 
-    private func registered() throws -> Bool {
-        let (code, _) = try SystemCommand.run("/bin/launchctl", ["print", "system/app.diskbridge.direct.access"])
-        return code == 0
+    private func registered(legacy: Bool = false) throws -> Bool {
+        let (code, data) = try SystemCommand.run("/bin/launchctl", ["print", "system/app.diskbridge.direct.access"])
+        if code == 113 { return false } // No such service. Other errors are not evidence of absence.
+        let executable = legacy ? InstallPlan.helper + "/Contents/MacOS/DiskBridgeAccess" : InstallPlan.broker
+        let fields = String(decoding: data, as: UTF8.self).split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) }
+        guard code == 0, fields.filter({ $0.hasPrefix("program = ") }) == ["program = /" + executable],
+              fields.contains("path = /" + InstallPlan.daemon) else { throw SetupIssue.conflict }
+        return true
     }
 
     func inspect() throws -> InstallPlan.State {
         guard getuid() != 0 && getuid() == geteuid() else { throw SetupIssue.conflict }
         try MenuIdentity.validate(app, seal: seal)
+        return try inspectSystem()
+    }
+
+    func inspectSystem() throws -> InstallPlan.State {
         let state = plan.state(in: Self.root, receipt: try receipt(InstallPlan.receiptID),
                                legacyReceipt: try receipt(InstallPlan.oldReceiptID), seal: seal)
-        if state == .current || state == .previous {
-            let helper = Self.root.appendingPathComponent(InstallPlan.helper)
+        if state == .current || state == .previous || state == .orphan {
+            let legacy = FileManager.default.fileExists(atPath: "/" + InstallPlan.helper)
+            let helper = Self.root.appendingPathComponent(legacy ? InstallPlan.helper : InstallPlan.broker)
             let (code, _) = try SystemCommand.run("/usr/bin/codesign", ["--verify", "--deep", "--strict", helper.path])
             guard code == 0 else { throw SetupIssue.invalid }
+            _ = try registered(legacy: legacy)
         }
         if state == .fresh, try registered() { return .conflict }
         return state
@@ -183,26 +197,37 @@ struct SetupInstaller: Sendable {
 
     func operational() throws -> Bool { try registered() }
 
-    private func requireIdle() throws {
+    func removalPaths(installed: Bool) throws -> RemovalPaths {
+        guard installed == atDestination, getuid() != 0, getuid() == geteuid() else { throw SetupIssue.conflict }
+        return try RemovalPaths(root: Self.root, home: FileManager.default.homeDirectoryForCurrentUser, installed: installed)
+    }
+
+    func requireIdle() throws {
         let (code, processes) = try SystemCommand.run("/usr/bin/pgrep", ["-x", "(Disk Bridge|DiskBridgeDirect)"])
         let ids = String(decoding: processes, as: UTF8.self).split(separator: "\n")
         guard (code == 0 || code == 1), ids.allSatisfy({ Int32($0) == getpid() }) else { throw SetupIssue.inUse }
         let (active, _) = try SystemCommand.run("/usr/bin/pgrep", ["-x", "DiskBridgeVolume"])
+        let worker = "^(/Applications/Disk Bridge[.]app|/Library/PrivilegedHelperTools/DiskBridge Access[.]app)/Contents/Helpers/DiskBridgeVolume( |$)"
+        let (matching, _) = try SystemCommand.run("/usr/bin/pgrep", ["-f", worker])
         let (status, mounts) = try SystemCommand.run("/sbin/mount", [])
-        guard active == 1, status == 0, !String(decoding: mounts, as: UTF8.self).contains("/svc>:/DiskBridge-")
+        guard active == 1, matching == 1, status == 0, !String(decoding: mounts, as: UTF8.self).contains("/svc>:/DiskBridge-")
             else { throw SetupIssue.inUse }
     }
 
-    func perform(_ operation: SetupOperation, prompt: String) throws {
-        guard operation == .remove || atDestination, try inspect().allows(operation) else { throw SetupIssue.conflict }
+    func perform(_ operation: SetupOperation, prompt: String, removing: InstallPlan.State? = nil) throws {
+        let current = try inspect()
+        let prior = removing == .previous && operation == .remove && plan.previousSeal != nil
+        guard operation.removesFiles || atDestination, current.allows(operation) || prior,
+              removing == nil || (operation.removesFiles && removing == current) else { throw SetupIssue.conflict }
         try requireIdle()
         let pkg = app.appendingPathComponent("Contents/Resources/" + operation.rawValue + ".pkg")
         guard let hash = plan.packages[operation], plan.validPackage(operation, at: pkg) else { throw SetupIssue.invalid }
-        try PackageAuthorization.install(package: pkg, expected: hash, prompt: prompt, seal: seal, operation: operation,
+        let pin = prior ? (plan.previousSeal ?? "") : seal
+        try PackageAuthorization.install(package: pkg, expected: hash, prompt: prompt, seal: pin, operation: operation,
                                          previousSeal: operation == .update ? plan.previousSeal : nil)
         let state = try inspect()
         let running = try registered()
-        if operation == .remove {
+        if operation.removesFiles {
             guard state == .fresh && !running else { throw SetupIssue.incomplete }
         } else {
             guard atDestination, state == .current && running else { throw SetupIssue.incomplete }

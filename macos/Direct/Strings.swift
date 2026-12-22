@@ -2,6 +2,28 @@
 // Each message has three required variants. Keep dynamic values outside
 // format strings so drive names, including percent signs, remain literal.
 
+// Renaming a managed NTFS volume
+extension Phrase {
+    static let renameMenu = Self("重命名卷…", "重新命名卷宗⋯", "Rename Volume…")
+    static let renameAction = Self("重命名", "重新命名", "Rename")
+    static let namePlaceholder = Self("新卷名", "新卷宗名稱", "New volume name")
+    static let renameDetails = Self("请先关闭此卷上的文件。Disk Bridge 会暂时卸载此卷，核验写入后修改 NTFS 卷标，再尝试重新挂载。", "請先關閉此卷宗上的檔案。Disk Bridge 會暫時卸載此卷宗，驗證寫入後修改 NTFS 卷標，再嘗試重新裝載。", "Close files on this volume first. Disk Bridge will unmount it, verify writes, change the NTFS label and try to mount it again.")
+    static let labelLimit = Self("部分生僻字和表情符号占两格", "部分罕用字和表情符號佔兩格", "Some characters and emoji count as two.")
+    static let labelEdges = Self("不能以空格、点或短横线开头，不能以空格或点结尾。", "開頭不可使用空格、句點或連字號，結尾不可使用空格或句點。", "Avoid a leading space, dot or hyphen and a trailing space or dot.")
+    static let labelCharacters = Self("请移除不可见字符和以下符号", "請移除不可見字元與以下符號", "Remove invisible characters and these symbols")
+    static let renaming = Self("正在更新卷标，请勿拔盘", "正在更新卷標，請勿拔除磁碟", "Renaming. Keep the drive connected.")
+    static let labelSaved = Self("新卷名已写入并核验", "新卷宗名稱已寫入並驗證", "New volume name saved and verified.")
+    static let labelOffline = Self("新卷名已保存，未能重新挂载。请在「磁盘工具」中检查此卷。", "新卷宗名稱已儲存，無法重新裝載。請在「磁碟工具程式」檢查此卷宗。", "Name saved. Remount failed. Check the volume in Disk Utility.")
+    static let labelStale = Self("新卷名已保存，系统仍显示旧名。请安全推出后再连接。", "新卷宗名稱已儲存，系統仍顯示舊名稱。請安全退出後再連接。", "Name saved. macOS still shows the old name. Safely eject and reconnect.")
+    static let labelBusy = Self("未改名。请关闭此卷上的文件后重试。", "未重新命名。請關閉此卷宗上的檔案後再試。", "Name unchanged. Close files on this volume and try again.")
+    static let labelBlocked = Self("无法卸载此卷，未改名。请检查磁盘状态和访问权限。", "無法卸載此卷宗，未重新命名。請檢查磁碟狀態和取用權限。", "Couldn’t unmount the volume. Name unchanged. Check the drive and access permissions.")
+    static let labelCancelled = Self("卷状态已变化，已取消改名", "卷宗狀態已變更，已取消重新命名", "Volume changed. Rename cancelled.")
+    static let labelUnverified = Self("未能核验新卷名。请保留恢复日志，检查磁盘后再操作。", "無法驗證新卷宗名稱。請保留復原日誌，檢查磁碟後再操作。", "Couldn’t verify the new name. Keep the recovery log and check the disk.")
+    static func renameTitle(_ name: String) -> Self {
+        Self("重命名「\(name)」", "重新命名「\(name)」", "Rename “\(name)”")
+    }
+}
+
 // Volume state and recovery
 extension Phrase {
     static let networkAccess = Self("请在「隐私与安全性 → 文件与文件夹」中检查 Disk Bridge 的网络宗卷权限，再刷新设备", "請在「隱私權與安全性 → 檔案與檔案夾」中確認 Disk Bridge 可取用網路卷宗，再重新整理裝置", "In Privacy & Security > Files and Folders, allow Network Volumes for Disk Bridge, then refresh the drive list.")
@@ -47,6 +69,10 @@ extension Phrase {
     static let accessHelp = Self("在完全磁盘访问权限中开启 DiskBridge Access", "在「完全取用磁碟」中開啟 DiskBridge Access", "Enable DiskBridge Access in Full Disk Access")
     static let allowDisk = Self("允许磁盘访问…", "允許取用磁碟⋯", "Allow Disk Access…")
     static let automatic = Self("NTFS 自动写入", "NTFS 自動寫入", "Automatic NTFS Writes")
+    static let showSidebar = Self("在访达边栏显示", "在 Finder 側邊欄顯示", "Show in Finder Sidebar")
+    static let sidebarHint = Self("在「位置」中打开或推出已接管的 NTFS 卷。", "在「位置」中打開或退出已接管的 NTFS 卷宗。", "Open or eject mounted NTFS volumes in Locations.")
+    static let guideSidebar = Self("从访达「位置」按卷名打开或推出。若另见「<」，可在访达设置的「边栏」关闭「已连接的服务器」。这也会隐藏其他服务器。", "在 Finder「位置」依卷宗名稱打開或退出。若另見「<」，可在 Finder 設定的「側邊欄」關閉「已連接的伺服器」。這也會隱藏其他伺服器。", "Use the volume name under Locations. If you also see “<”, you can turn off Connected servers in Finder Settings > Sidebar. This hides other servers too.")
+    static let sidebarUnavailable = Self("未能添加到访达边栏。请从 Disk Bridge 打开卷，再选「文件 → 添加到边栏」。", "無法加入 Finder 側邊欄。請從 Disk Bridge 打開卷宗，再選「檔案 → 加入側邊欄」。", "Couldn’t add the volume to the sidebar. Open it from Disk Bridge, then choose File > Add to Sidebar in Finder.")
     static let volumeWriteHint = Self("通过检查后，可在访达整卷读写", "通過檢查後，可在 Finder 讀寫整個卷宗", "Write to eligible volumes in Finder")
     static let nativeHint = Self("新接入的 NTFS 卷保持系统原有状态", "新接上的 NTFS 卷宗維持系統原有狀態", "New NTFS volumes keep their defaults")
 
@@ -72,7 +98,7 @@ extension Phrase {
     static let accessExplanation = Self("在访达写入 NTFS 硬盘时，磁盘服务需要直接访问外接分区。这项系统权限也允许访问其他受保护文件。", "若要在 Finder 寫入 NTFS 磁碟，磁碟服務需要直接取用外接分割區。此權限也允許取用其他受保護的檔案。", "To write to NTFS drives in Finder, the service needs direct access to external partitions. Full Disk Access also lets it read other protected files.")
     static let onlyService = Self("只为此服务开启权限", "只為此服務開啟權限", "Allow only this service")
     static let locate = Self("在访达中显示", "在 Finder 中顯示", "Show in Finder")
-    static let accessSteps = Self("1. 打开「隐私与安全性 → 完全磁盘访问权限」。\n2. 开启 DiskBridge Access。找不到时，点「＋」添加上面的应用。\n3. 接入外接 NTFS 数据盘，返回这里验证权限。", "1. 打開「隱私權與安全性 → 完全取用磁碟」。\n2. 開啟 DiskBridge Access。找不到時，按「＋」加入上方的 App。\n3. 接上外接 NTFS 資料磁碟，再回到這裡驗證權限。", "1. Open Privacy & Security > Full Disk Access.\n2. Turn on DiskBridge Access. If it’s missing, click + to add the app shown above.\n3. Connect an external NTFS data drive, then return here to verify access.")
+    static let accessSteps = Self("1. 打开「隐私与安全性 → 完全磁盘访问权限」。\n2. 开启 DiskBridge Access。找不到时，将上方定位的服务拖到列表。\n3. 接入外接 NTFS 数据盘，返回这里验证权限。", "1. 打開「隱私權與安全性 → 完全取用磁碟」。\n2. 開啟 DiskBridge Access。若未列出，將上方定位的服務拖入列表。\n3. 接上外接 NTFS 資料磁碟，再回到這裡驗證權限。", "1. Open Privacy & Security > Full Disk Access.\n2. Enable DiskBridge Access. If missing, drag the service from Finder to the list.\n3. Connect an external NTFS data drive, then return here to verify access.")
     static let later = Self("稍后设置", "稍後設定", "Set Up Later")
     static let verified = Self("磁盘访问已验证", "已驗證磁碟取用權", "Access Verified")
     static let accessTitle = Self("开启完全磁盘访问", "完全取用磁碟", "Full Disk Access")
@@ -105,6 +131,7 @@ extension Phrase {
 extension Phrase {
     static let settingsTitle = Self("Disk Bridge 设置", "Disk Bridge 設定", "Disk Bridge Settings")
     static let settingsLabel = Self("设置", "設定", "Settings")
+    static let uninstallApp = Self("彻底卸载 Disk Bridge…", "完整移除 Disk Bridge⋯", "Uninstall Disk Bridge…")
     static let helpTip = Self("使用说明、磁盘权限和安全推出", "使用說明、磁碟權限與安全退出", "Help with disk access and safe ejection")
     static let helpLabel = Self("Disk Bridge 使用说明", "Disk Bridge 使用說明", "Disk Bridge Help")
     static let launch = Self("登录时自动启动", "登入時自動啟動", "Open at Login")

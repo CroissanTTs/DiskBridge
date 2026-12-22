@@ -41,18 +41,20 @@ def digest(path):
 
 
 def write_plan(dest, parts, files, previous, old, previous_seal=None):
-    need(set(parts) == ({"install", "remove", "update"} if previous else {"install", "remove"}),
+    import drag_service
+    need(set(parts) == ({"install", "remove", "clean", "update"} if previous else {"install", "remove", "clean"}),
          "Unexpected installer operations")
     def dictionary(items):
         entries = (f'{json.dumps(str(path))}: "{value}"' for path, value in sorted(items.items()))
         return "[" + ", ".join(entries) + "]" if items else "[:]"
     hashes = ", ".join(f'.{op}: "{digest(package)}"' for op, package in sorted(parts.items()))
+    orphans = ", ".join(dictionary(item) for item in drag_service.known_orphans())
     release = direct.VERSION + "." + str(direct.BUILD)
     dest.write_text(f"""// Generated from the verified payload. No source paths or user information.
 let releasePlan = InstallPlan(version: "{release}", files: {dictionary(files)},
                               previous: {json.dumps(previous) if previous else "nil"},
                               previousSeal: {json.dumps(previous_seal) if previous_seal else "nil"}, old: {dictionary(old)},
-                              packages: [{hashes}])
+                              packages: [{hashes}], orphans: [{orphans}])
 """)
 
 
@@ -63,7 +65,7 @@ def configure(stage, app, parts, files, previous, old, previous_seal=None):
     for op, path in parts.items():
         shutil.copyfile(path, app / "Contents/Resources" / (op.capitalize() + ".pkg"))
     return ["-D", "DISKBRIDGE_DRAG", plan,
-            *(SOURCE / (name + ".swift") for name in ("InstallPlan", "Installer", "Copy", "Window", "Main"))]
+            *(SOURCE / (name + ".swift") for name in ("InstallPlan", "Installer", "Uninstall", "Copy", "Window", "Main"))]
 
 
 def layout(mount, background):
@@ -205,6 +207,7 @@ def verify_volume(mount, app, parts, *, variant="link"):
 
 def build_image(stage, app, name, parts):
     direct.account(app, IDENTIFIER)
+    direct.account(app / direct.WORKER.relative_to(direct.MENU), direct.WORKER_ID)
     info = plistlib.loads((app / "Contents/Info.plist").read_bytes())
     need(info["CFBundleExecutable"] == "Disk Bridge" and info["LSUIElement"] and
          info["CFBundleVersion"] == str(direct.BUILD) and info["DiskBridgePrivateTrial"] is False,

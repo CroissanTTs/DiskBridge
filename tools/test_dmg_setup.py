@@ -13,14 +13,16 @@ import direct
 import drag
 import drag_service as service
 from test_drag_service import transactions
+from test_single_app import check_identity, check_idle, check_menu, check_package
 from macos import ROOT, WORK, need, run
 
 
-def test(stage, image, source, expected):
+def test(stage, image, source, expected, orphan_sources=()):
     setup = drag.SOURCE
-    flags = ["xcrun", "swiftc", "-swift-version", "6", "-parse-as-library", "-warnings-as-errors"]
+    flags = ["xcrun", "swiftc", "-swift-version", "6", "-parse-as-library", "-warnings-as-errors",
+             "-target", direct.ARCH + "-apple-macosx" + direct.MIN_OS]
     policy = [setup / "InstallPlan.swift"]
-    logic = [*policy, setup / "Installer.swift"]
+    logic = [*policy, setup / "Installer.swift", setup / "Uninstall.swift"]
     gui = [*logic, ROOT / "macos/Menu/Language.swift", direct.HERE / "Strings.swift",
            direct.HERE / "LanguagePicker.swift", setup / "Copy.swift", setup / "Window.swift"]
 
@@ -34,18 +36,22 @@ def test(stage, image, source, expected):
         result.check_returncode()
         need("PASS " in result.stdout, case + " ended early")
         if case == "lifecycle":
-            need("PASS idle Finder launch" in result.stdout, "Lifecycle run ended before the final mount checks")
+            need("PASS DMG rescue" in result.stdout, "Lifecycle run ended before the final removal checks")
 
     check("plan", policy)
+    check("single", policy)
+    check("uninstall", logic)
+    check_identity(stage)
     check("authorize", logic)
     check("lifecycle", ["-D", "DISKBRIDGE_SETUP_TESTS", "-D", "DISKBRIDGE_DRAG", "-D", "DISKBRIDGE_DIRECT",
-                        *policy, *gui[len(logic):], setup / "Main.swift", ROOT / "macos/Common/Access.swift",
+                        *policy, setup / "Uninstall.swift", *gui[len(logic):], *direct.sidebar_sources(stage),
+                        setup / "Main.swift", ROOT / "macos/Common/Access.swift",
                         ROOT / "macos/HostShared/Selection.swift", ROOT / "macos/HostShared/EventsNotice.swift",
                         *(ROOT / "macos/Menu" / (name + ".swift") for name in ["Inventory", "MenuModel", "StatusIcon"]),
                         *(direct.HERE / (name + ".swift") for name in
                           ["Connection", "QuickState", "QuickPanel", "EjectReport", "OpenApplications",
                            "EjectNotifications", "EjectDiagnostics", "AccessSetup", "AccessPanel", "Startup",
-                           "MenuPresence", "SettingsPanel", "Tray"])])
+                           "MenuPresence", "SettingsPanel", "RenamePanel", "Tray"])])
     caller = stage / "caller"
     run("xcrun", "clang++", "-std=c++20", "-Wpedantic", "-Werror", "-Wextra", "-Wall",
         "-fblocks", "-DDISKBRIDGE_DRAG", "-I", direct.HERE, setup / "tests/menu_identity.cpp",
@@ -57,6 +63,13 @@ def test(stage, image, source, expected):
     reject = stage / "invalid-approval"
     reject.symlink_to(record)
     run(caller, record, pin, reject)
+    boundary = stage / "service-boundary"
+    run("xcrun", "clang++", "-std=c++20", "-Wpedantic", "-Werror", "-Wextra", "-Wall",
+        "-fblocks", "-DDISKBRIDGE_DRAG", "-I", direct.HERE, setup / "tests/service_boundary.cpp",
+        "-framework", "Security", "-framework", "CoreFoundation", "-o", boundary)
+    files = stage / "boundary"
+    files.mkdir()
+    run(boundary, files.resolve())
     reject.unlink()
     reject.write_text(pin)
     reject.chmod(0o666)
@@ -89,6 +102,7 @@ def test(stage, image, source, expected):
         with drag.mounted(scratch, stage / "mounted", False) as mount:
             app = mount / drag.NAME
             seal = direct.account(app, direct.BUNDLE)
+            worker = check_menu(app)
             info = plistlib.loads((app / "Contents/Info.plist").read_bytes())
             need(app.name == "Disk Bridge.app" and info["CFBundleExecutable"] == "Disk Bridge"
                  and info["CFBundleIdentifier"] == direct.BUNDLE and info["LSUIElement"]
@@ -102,22 +116,23 @@ def test(stage, image, source, expected):
             old, previous, prior_seal = service.legacy(stage, source)
             prior = stage / "prior/Payload" if prior_seal else stage / "prior" / (direct.PKG + ".pkg") / "Payload"
             current = None
-            for op in ("install", "update", "remove"):
+            for op in ("install", "update", "remove", "clean"):
                 if op not in parts:
                     continue
                 run("/usr/sbin/pkgutil", "--expand-full", parts[op], stage / op)
                 scripts = stage / op / "Scripts"
-                if op == "remove":
+                if op in ("remove", "clean"):
                     need(not list((stage / op).rglob("Payload")), "Remover must have no payload")
                     need({f.name: f.read_text() for f in scripts.iterdir()} ==
-                         service.scripts(op, current, old, previous), "Removal script changed")
+                         service.scripts(op, current, old, previous, prior_seal), "Removal script changed")
                     continue
                 post = (scripts / "postinstall").read_text()
                 need("/usr/bin/open" not in post and "/usr/bin/sudo" not in post
                      and "/bin/launchctl bootstrap system" in post,
                      "Setup must verify the installed files before registering the service")
                 root = stage / op / "Payload"
-                files = service.manifest(root)
+                check_package(root, worker)
+                files = service.manifest(root, worker)
                 need({f.name: f.read_text() for f in scripts.iterdir()} ==
                      service.scripts(op, files, old, previous), "Service script changed")
                 if current is None:
@@ -128,21 +143,36 @@ def test(stage, image, source, expected):
             drag.write_plan(plan, parts, current, previous, old, prior_seal)
             exe = (app / "Contents/MacOS/Disk Bridge").read_bytes()
             need(all(drag.digest(pkg).encode() in exe for pkg in parts.values()), "Unpinned installer")
-            transactions(app, stage / "install" / "Payload", stage, (prior, previous) if source else None)
+            samples = []
+            for i, path in enumerate(orphan_sources):
+                sample = stage / f"history-{i}"
+                sample.mkdir()
+                need(path.suffix == ".dmg", "Only use an archived Disk Bridge DMG")
+                archived, version, _ = service.legacy(sample, path)
+                del archived[direct.DAEMON]
+                need(archived in service.known_orphans(), "Unknown orphan fixture")
+                samples.append(sample / "prior/Payload")
+                print("Verified archived service", version)
+            transactions(app, stage / "install" / "Payload", stage, (prior, previous) if source else None,
+                         prior_seal, samples)
             check("distribution", [*logic, plan], app, stage / direct.MENU, stage / "install" / "Payload",
                   prior, expected, seal)
-    check("window", gui, preview, icon)
-    need(len(list(preview.glob("*.png"))) == 102, "Missing previews")
+    check("window", gui, preview, icon, f"{direct.VERSION} ({direct.BUILD})")
+    need(len(list(preview.glob("*.png"))) == 156, "Missing previews")
+    check_idle(stage)
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--image", type=Path)
     parser.add_argument("--upgrade-from", type=Path)
-    parser.add_argument("--expect-host", default="any", choices=["any", "fresh", "previous", "current", "conflict"])
+    parser.add_argument("--orphan-from", type=Path, action="append", default=[],
+                        help="Exercise the removal package against a known archived service (repeatable)")
+    parser.add_argument("--expect-host", default="any", choices=["any", "fresh", "previous", "current", "conflict", "orphan"])
     args = parser.parse_args()
     need(os.getuid() != 0, "Run from a non-root Mac user account")
-    need(args.image or (args.expect_host == "any" and not args.upgrade_from), "Provide --image to inspect a build")
+    need(args.image or (args.expect_host == "any" and not args.upgrade_from and not args.orphan_from),
+         "Provide --image to inspect a build")
     WORK.mkdir(exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="setup-image-", dir=WORK) as folder:
-        test(Path(folder), args.image, args.upgrade_from, args.expect_host)
+        test(Path(folder), args.image, args.upgrade_from, args.expect_host, args.orphan_from)

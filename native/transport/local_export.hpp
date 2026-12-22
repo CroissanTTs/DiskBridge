@@ -4,6 +4,7 @@
 #include "db_bridge.h"
 #include <CommonCrypto/CommonHMAC.h>
 #include "collect.hpp"
+#include "windows_finder.hpp"
 #if defined(DISKBRIDGE_DIRECT_TRIAL) && defined(DISKBRIDGE_QUEUE_TRIAL)
 #include "trial_queue.hpp"
 #endif
@@ -306,6 +307,7 @@ struct Server {
 #endif
     u64 root = img.info.root, volumeRoot = 0;
     using Entry = DBEntry;
+    using Finder = local_ntfs::WindowsFinder;
     void handle(Out& r, u64 ref) {
         guard(ref != volumeRoot || root == volumeRoot, 13);
         // NTFS references include their record sequence. A per-mount key
@@ -324,23 +326,48 @@ struct Server {
         guard(timingsafe_bcmp(f.take(mac.size()).data(), mac.data(), mac.size()) == 0, 70);
         return id;
     }
+    // Called only after an ordinary lookup has found no real sidecar.
+    bool finderInfo(u64 id, Entry& result, std::string* spelling = nullptr) {
+        if (!Finder::virtualFile(id) || root != volumeRoot) return false;
+        auto folder = Finder::folders[id-Finder::first];
+        char actual[1024]{};
+        Entry e{};
+        int status = db_lookup(v, root, folder.data(), &e, actual, sizeof actual);
+        if (status == ENOENT) return false;
+        check(status);
+        if (!e.directory || !(e.flags & 2u) || Finder::folderID(actual) != id) return false;
+        if (spelling) *spelling = std::string("._") + actual;
+        e.ref = id;
+        e.directory = 0;
+        e.length = Finder::bytes.size();
+        e.allocated = 0;
+        result = e;
+        return true;
+    }
     Entry stat(u64 ref) {
         Entry e{};
+        if (Finder::virtualFile(ref)) {
+            guard(finderInfo(ref,e),70);
+            return e;
+        }
         int status = db_stat(v, ref, &e);
         if (status == ENOENT) throw Fault{70};
         check(status);
         return e;
     }
-    Entry lookup(u64 par, const std::string& name) {
+    Entry lookup(u64 par, const std::string& name, std::string* spelling = nullptr) {
         if (name == ".") return stat(par);
         if (name == "..") return stat(par == root ? root : stat(par).parent);
         Entry e{};
         char actual[1024]{};
-        check(db_lookup(v, par, name.c_str(), &e, actual, sizeof actual));
+        int status = db_lookup(v, par, name.c_str(), &e, actual, sizeof actual);
+        if (status == ENOENT && par == root && finderInfo(Finder::candidate(name),e,spelling)) return e;
+        check(status);
         return e;
     }
     void attrs(Out& r, const Entry& e) {
-        r.i(e.directory ? 2 : 1, e.directory ? 0700 : 0600, e.directory ? 2 : 1, getuid(), getgid());
+        r.i(e.directory ? 2 : 1, e.directory ? 0700 : Finder::virtualFile(e.ref) ? 0400 : 0600,
+            e.directory ? 2 : 1, getuid(), getgid());
         r.q(e.directory ? 512 : e.length);
         r.q(e.directory ? 512 : e.allocated);
         r.q(0);
@@ -366,6 +393,7 @@ struct Server {
             size_t bytes;
             DBEntry directory;
             bool last = true;
+            bool hasWindowsFolder = false;
         };
         State t{this, &out, plus, bytes, stat(dir)};
         auto visit = [](void* ctx, const char* name, const DBEntry* entry, u64 idx) -> int {
@@ -374,6 +402,8 @@ struct Server {
             // The NTFS directory listing includes the real parent. A subtree
             // export must never issue its file ID or an actionable handle.
             if (s.directory.ref == s.self->root && !strcmp(name, "..")) entry = &s.directory;
+            if (entry->directory && (entry->flags & 2u) && Finder::folderID(name))
+                s.hasWindowsFolder = true;
             size_t n = strlen(name);
             if (r.b.size() + n + 172 > s.bytes) {
                 s.last = false;
@@ -390,7 +420,23 @@ struct Server {
             }
             return 0;
         };
-        check(db_list(v, dir, pos, 1, 1, &t, visit));
+        // Finder only asks for metadata that it saw in READDIR. Append it
+        // after all real entries, with cookies outside the NTFS index range.
+        // A resumed page may have already passed the matching directory.
+        constexpr u64 firstCookie = 1ull << 48;
+        if (pos < firstCookie) check(db_list(v, dir, pos, 1, 1, &t, visit));
+        if (t.last && dir == root && root == volumeRoot && (pos || t.hasWindowsFolder)) {
+            for (size_t i=0; i<Finder::folders.size(); ++i) {
+                if (pos >= firstCookie+i) continue;
+                auto label = std::string("._") + std::string(Finder::folders[i]);
+                try {
+                    auto e = lookup(dir,label,&label);
+                    if (Finder::virtualFile(e.ref) && visit(&t,label.c_str(),&e,firstCookie+i)) break;
+                } catch (Fault f) {
+                    if (f.code != 2) throw;
+                }
+            }
+        }
         return t.last;
     }
     static void errorBody(Out& r, u32 op, u32 error) {
@@ -431,6 +477,7 @@ struct Server {
         if (!op) return;
         u64 ref = get(p);
         r.i(0);
+        if (Finder::virtualFile(ref)) guard(op == 1 || op == 4 || op == 6, 30);
         if (op == 2 || (op >= 7 && op <= 15) || op == 21) {
             guard(!img.readOnly, 30);
             guard(!img.poisoned, 5);
@@ -471,7 +518,7 @@ struct Server {
             p.end();
             auto e = stat(ref);
             post(r, e);
-            r.i(mask & (e.directory ? 0x1fu : 0x1du));
+            r.i(mask & (e.directory ? 0x1fu : Finder::virtualFile(ref) ? 1u : 0x1du));
             break;
         }
         case 6: {
@@ -490,7 +537,10 @@ struct Server {
             auto start = r.b.size();
             r.b.resize(start + len);
             size_t n = 0;
-            if (len) check(db_read(v, ref, off, r.b.data() + start, len, &n));
+            if (len && Finder::virtualFile(ref)) {
+                std::memcpy(r.b.data()+start,Finder::bytes.data()+off,len);
+                n=len;
+            } else if (len) check(db_read(v, ref, off, r.b.data() + start, len, &n));
             guard(n == len, 5);
             r.align();
             break;
@@ -541,6 +591,10 @@ struct Server {
                 updates = changes(p, maxFile);
             p.end();
             Entry e{};
+            if (ref == root && Finder::candidate(name)) {
+                try { guard(!Finder::virtualFile(lookup(ref,name).ref),30); }
+                catch (Fault f) { if (f.code != 2) throw; }
+            }
             int result = db_create(v, ref, name.c_str(), op == 9, &updates, &e);
             if (!mode && result == EEXIST) {
                 auto old = lookup(ref, name);
@@ -559,6 +613,7 @@ struct Server {
             auto s = p.name();
             p.end();
             auto e = lookup(ref, s);
+            guard(!Finder::virtualFile(e.ref),30);
             guard((op == 13) == bool(e.directory), e.directory ? 21 : 20);
             check(db_remove(v, ref, s.c_str(), e.ref));
             wcc(r, ref);
@@ -570,12 +625,14 @@ struct Server {
             auto dest = p.name();
             p.end();
             auto old = lookup(ref, name);
+            guard(!Finder::virtualFile(d) && !Finder::virtualFile(old.ref),30);
             u64 repl = 0;
             try {
                 repl = lookup(d, dest).ref;
             } catch (Fault f) {
                 if (f.code != 2) throw;
             }
+            guard(!Finder::virtualFile(repl),30);
             if (repl == old.ref) repl = 0;
 #ifdef DISKBRIDGE_IMAGE_LAB
             bool inject = false;

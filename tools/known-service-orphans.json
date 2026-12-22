@@ -1,0 +1,49 @@
+{
+  "0.4.0.55": {
+    "DiskBridge Access.app/Contents/Helpers/DiskBridgeVolume": "3ec348964a7cf9f7b13af822871380a0c9fa5d388cfb04e0ae7bcc0df5e226fd",
+    "DiskBridge Access.app/Contents/Info.plist": "14edaff9a906febbaf8d5e50ae8816500f2f1677162c0790702093826f82f3d9",
+    "DiskBridge Access.app/Contents/MacOS/DiskBridgeAccess": "25362964dd7e93d062088a9a3203ba6c66132d8fb2d17a7e330aa03a7e01fe73",
+    "DiskBridge Access.app/Contents/Resources/DiskBridge.icns": "9b953b12c6f70a592f768593a9e90c8192cec835f9fe54fc08a2d2c60470cb27",
+    "DiskBridge Access.app/Contents/Resources/LICENSE.txt": "a5abdce73d4b86060de68a68d8d09125c87d9d86e9c8f2304d3633ccda90aa11",
+    "DiskBridge Access.app/Contents/Resources/en.lproj/InfoPlist.strings": "4834a159700b25348afde1d18be4de2711489140608ec53fc50f0cdf6c2e90c8",
+    "DiskBridge Access.app/Contents/Resources/zh-Hans.lproj/InfoPlist.strings": "95b22bb32bfa429522e540ccf20349c94ef6272ea44ec4a3029f4096e751c8be",
+    "DiskBridge Access.app/Contents/Resources/zh-Hant.lproj/InfoPlist.strings": "54fada9ac4c470c1843b846cfc9188d2f6e81fb00a9e65472e233cf8e0e9c6da",
+    "DiskBridge Access.app/Contents/_CodeSignature/CodeResources": "192428272868d197a0395d0ddf91c33ae365b0b537b5932856925dbbc5f56e1e"
+  },
+  "0.4.0.56": {
+    "DiskBridge Access.app/Contents/Helpers/DiskBridgeVolume": "a6853d958ddd6cf0bb4a15e50630deef4f0e8c656a012e1bd8de90b00c1ec2ba",
+    "DiskBridge Access.app/Contents/Info.plist": "842b0d410139618bd9fe0551ceb20800cfa830b7c811e2b41459d3c32ee5c26f",
+    "DiskBridge Access.app/Contents/MacOS/DiskBridgeAccess": "69016f3ed811947084e9187bfc93199e351b7a706c6d635a607060a0310fb6fa",
+    "DiskBridge Access.app/Contents/Resources/DiskBridge.icns": "9b953b12c6f70a592f768593a9e90c8192cec835f9fe54fc08a2d2c60470cb27",
+    "DiskBridge Access.app/Contents/Resources/LICENSE.txt": "a5abdce73d4b86060de68a68d8d09125c87d9d86e9c8f2304d3633ccda90aa11",
+    "DiskBridge Access.app/Contents/Resources/en.lproj/InfoPlist.strings": "4834a159700b25348afde1d18be4de2711489140608ec53fc50f0cdf6c2e90c8",
+    "DiskBridge Access.app/Contents/Resources/zh-Hans.lproj/InfoPlist.strings": "95b22bb32bfa429522e540ccf20349c94ef6272ea44ec4a3029f4096e751c8be",
+    "DiskBridge Access.app/Contents/Resources/zh-Hant.lproj/InfoPlist.strings": "54fada9ac4c470c1843b846cfc9188d2f6e81fb00a9e65472e233cf8e0e9c6da",
+    "DiskBridge Access.app/Contents/_CodeSignature/CodeResources": "933adbf30a3210830af5e925acb6e2c2d8e7008498a3fc77f56b1568c588f457"
+  },
+  "0.4.0.57": {
+    "DiskBridge Access.app/Contents/Helpers/DiskBridgeVolume": "f38ba659eafa6d3467a423151fbc8adf29517a19d3ba980b68b46a2c3f87eb5d",
+    "DiskBridge Access.app/Contents/Info.plist": "e186e2b839b69df7db850496ae6d3c77d8be16068ea211286e8ec41ec8bd2c0e",
+    "DiskBridge Access.app/Contents/MacOS/DiskBridgeAccess": "1a0e7109313aaa045ee6b12dbd4cc48cc4132f8ce133f5695f3d535633ccb705",
+    "DiskBridge Access.app/Contents/Resources/DiskBridge.icns": "9b953b12c6f70a592f768593a9e90c8192cec835f9fe54fc08a2d2c60470cb27",
+    "DiskBridge Access.app/Contents/Resources/LICENSE.txt": "a5abdce73d4b86060de68a68d8d09125c87d9d86e9c8f2304d3633ccda90aa11",
+    "DiskBridge Access.app/Contents/Resources/en.lproj/InfoPlist.strings": "2c5525916b85ab23fbade23cb318ac9e75241fd76504b77ccc1fb7165207cbc4",
+    "DiskBridge Access.app/Contents/Resources/zh-Hans.lproj/InfoPlist.strings": "9fcf5d0b9db333bf473cfcc3ebfa2ba7f06ea26699da4a9326f493ccc520afec",
+    "DiskBridge Access.app/Contents/Resources/zh-Hant.lproj/InfoPlist.strings": "a779374ba0244e789fb72cf9375210b0523a8dd81f8d37bceef993b446512c0d",
+    "DiskBridge Access.app/Contents/_CodeSignature/CodeResources": "61bed37c1672344f29110ed1a5ad9d505b0c44280a2784d2e0e291f03b573e93"
+  },
+  "0.4.0.58": {
+    "DiskBridge Access.app/Contents/Helpers/DiskBridgeVolume": "2306f44d2eb781089ed94e142947657e5a314823f583df558ced65ad89f20bfc",
+    "DiskBridge Access.app/Contents/Info.plist": "5c3107a93e0f0f2c904cf57cbd4b48f7235eba3cba0d8a8124d2b2b1573e7c00",
+    "DiskBridge Access.app/Contents/MacOS/DiskBridgeAccess": "461364fcda85268d7f9e88e49175017ae851e8c0c50a53e1a01e2bb0c18f5df9",
+    "DiskBridge Access.app/Contents/Resources/DiskBridge.icns": "9b953b12c6f70a592f768593a9e90c8192cec835f9fe54fc08a2d2c60470cb27",
+    "DiskBridge Access.app/Contents/Resources/LICENSE.txt": "a5abdce73d4b86060de68a68d8d09125c87d9d86e9c8f2304d3633ccda90aa11",
+    "DiskBridge Access.app/Contents/Resources/en.lproj/InfoPlist.strings": "2c5525916b85ab23fbade23cb318ac9e75241fd76504b77ccc1fb7165207cbc4",
+    "DiskBridge Access.app/Contents/Resources/zh-Hans.lproj/InfoPlist.strings": "9fcf5d0b9db333bf473cfcc3ebfa2ba7f06ea26699da4a9326f493ccc520afec",
+    "DiskBridge Access.app/Contents/Resources/zh-Hant.lproj/InfoPlist.strings": "a779374ba0244e789fb72cf9375210b0523a8dd81f8d37bceef993b446512c0d",
+    "DiskBridge Access.app/Contents/_CodeSignature/CodeResources": "d21da3a9ebe99fae0cdd4ba2912c8e60932e708abd22d7d7a0f3854da4237032"
+  },
+  "0.4.0.59": {
+    "DiskBridge Access": "03f2a77da97ad250390c3654c334adf00c6b50259947851a988e6b91043cdfc9"
+  }
+}

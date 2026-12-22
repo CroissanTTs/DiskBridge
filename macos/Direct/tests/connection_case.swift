@@ -3,7 +3,43 @@ import Foundation
 
 @main
 struct DirectCheck {
+    static func ejectMessages() {
+        func drive(_ name: String, _ whole: UInt64, _ media: UInt64, _ disk: String,
+                   mounted: Bool = true, partition: String = "s1") -> TrayVolume {
+            TrayVolume(child: .init(whole: disk, device: disk + partition, apfs: false),
+                       connection: whole, media: media, name: name, mount: mounted ? "/Volumes/" + name : "",
+                       format: "NTFS", readOnly: true, blocked: false, session: nil, mountedBy: mounted ? "ntfs" : nil)
+        }
+        let target = drive("Example", 111, 112, "disk91")
+        let sibling = drive("Sibling", 111, 113, "disk91", partition: "s2")
+        let cases: [([TrayVolume]?, Bool)] = [
+            ([], true), ([drive("Other", 211, 212, "disk92")], true),
+            ([drive("Example", 111, 112, "disk91", mounted: false)], true),
+            ([target], false), ([drive("New Name", 111, 112, "disk91")], false),
+            ([sibling], false), ([drive("EXAMPLE", 311, 312, "disk93")], false),
+            ([drive("Other", 411, 412, "disk91")], false), (nil, false)
+        ]
+        for group in [[target], [target, sibling]] {
+            let text: Phrase = group.count > 1 ? .ejected : .diskEjected(target.name)
+            for (snapshot, keep) in cases {
+                var notice = DriveNotice(text, ejected: group)
+                notice.reconcile(snapshot)
+                precondition(notice.text == (keep ? text : nil))
+                notice.reconcile([])
+                precondition(notice.text == (keep ? text : nil))
+            }
+            for warning: Phrase in [.lostConnection, .interrupted, .labelUnverified] {
+                var notice = DriveNotice(text, ejected: group)
+                notice = DriveNotice(warning)
+                notice.reconcile([target])
+                notice.reconcile(nil)
+                precondition(notice.text == warning)
+            }
+        }
+        print("PASS 24 single and multi-volume eject notices, remounts, unavailable inventory and unrelated warnings")
+    }
     static func main() throws {
+        ejectMessages()
         guard !Phrase.notEjected.simplified.contains("占用") else {
             print("FAIL an unknown eject failure must not blame an open file")
             exit(1)
@@ -136,7 +172,39 @@ struct DirectCheck {
         }
         precondition(check.apply("endpoint\t456") && check.endpoint == 456)
         precondition(!check.apply("endpoint\t457"))
+        let full = String(repeating: "备", count: 32)
+        precondition(VolumeLabel.valid(full) && VolumeLabel.valid(String(repeating: "🌉", count: 16)))
+        for bad in ["", " ", full + "1", "abc.", "-a", ".a", " a", "a ", "a/b", "a:b", "a,b",
+                    "?", "x\nx", "A\0B", "a\u{202e}b", "\u{200b}", "A\\B", "A<B", "*", "a|b", "\""] {
+            precondition(!VolumeLabel.valid(bad))
+            precondition(VolumeLabel.command(from: "A", to: bad) == nil)
+        }
+        precondition(VolumeLabel.command(from: "A", to: "A") == nil)
+        let frame = VolumeLabel.command(from: "Old", to: "资料备份 2026")!
+        let head = [UInt8(110), 3, 17] + Array("Old资料备份 2026".utf8)
+        precondition(frame.count == 195 && frame.starts(with: head) && frame.dropFirst(head.count).allSatisfy { $0 == 0 })
+        precondition(VolumeLabel.command(from: "", to: full)?.count == 195)
+        precondition(VolumeLabel.command(from: full, to: String(repeating: "名", count: 32))?.count == 195)
+        precondition(VolumeLabel.matches("新盘", mount: "/Volumes/新盘 2"))
+        precondition(VolumeLabel.matches("é", mount: "/Volumes/e\u{301}"))
+        for path in ["/Volumes/旧盘", "/Volumes/新盘 0", "/Volumes/新盘 01", "/Volumes/新盘/", "/tmp/新盘"] {
+            precondition(!VolumeLabel.matches("新盘", mount: path))
+        }
+        var renamed = check
+        precondition(!renamed.apply("label\tUnsafe:Name") && renamed.apply("label\t"))
+        precondition(renamed.label == "" && !renamed.apply("label\tOld"))
+        precondition(renamed.apply("ready\t/Volumes/Untitled 1") && renamed.canRename)
+        precondition(!renamed.apply("renaming\t") && !renamed.apply("renamed\t/Volumes/New"))
+        precondition(renamed.apply("busy\tin-use") && renamed.canRename)
+        precondition(renamed.apply("verifying\t") && !renamed.canRename && renamed.apply("renaming\t"))
+        precondition(!renamed.apply("ejected\t") && !renamed.apply("renamed\t/tmp/New"))
+        var offline = renamed
+        precondition(offline.apply("renameOffline\t") && offline.terminal && !offline.mayUnplug)
+        precondition(renamed.apply("renamed\t/Volumes/New") && renamed.terminal && !renamed.mayUnplug)
+        precondition(renamed.restoredPath == "/Volumes/New" && !renamed.apply("ready\t/Volumes/New"))
+        print("PASS label policy, pipe frame, unlabelled media, collision suffix and distinct restore outcomes")
         precondition(check.apply("ready\t/Volumes/测试") && !check.apply("endpoint\t458"))
+        precondition(!check.canRename && !check.apply("label\tOld"))
         var gate = EntryAccess()
         precondition(gate.begin(check) && !gate.begin(check))
         gate.finish(.changed)

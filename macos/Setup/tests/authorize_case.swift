@@ -30,7 +30,9 @@ import Foundation
         #!/bin/sh
         test "$1" = -pkg && test "$3" = -target && test "$4" = / || exit 1
         test "$2" != "$original" && test "$(/bin/cat "$2")" = 'expected contents' || exit 2
-        [ "$(/bin/cat "$record")" = "$seal" ] || exit 3
+        if [ -n "$clean" ]; then [ ! -e "$record" ] || exit 5
+        else [ "$(/bin/cat "$record")" = "$seal" ] || exit 3
+        fi
         [ "$fail" = 0 ] || exit 4
         echo verified
         """
@@ -51,7 +53,8 @@ import Foundation
             let job = Process(), output = Pipe()
             job.executableURL = URL(fileURLWithPath: "/bin/sh")
             job.arguments = ["-c", simulated, "diskbridge", source.path, hash, seal, operation, predecessor]
-            job.environment = ["original": source.path, "record": record.path, "fail": fail ? "1" : "0", "seal": seal]
+            job.environment = ["original": source.path, "record": record.path, "fail": fail ? "1" : "0", "seal": seal,
+                               "clean": operation == "Clean" ? "1" : ""]
             job.standardInput = FileHandle.nullDevice
             job.standardOutput = output
             job.standardError = FileHandle.nullDevice
@@ -85,7 +88,11 @@ import Foundation
         let upgraded = try exercise(digest, operation: "Update", predecessor: other)
         let current = try String(contentsOf: record, encoding: .utf8)
         precondition(upgraded && current == seal)
+        let refuseClean = try exercise(digest, operation: "Clean")
+        precondition(!refuseClean)
         try fm.removeItem(at: record)
+        let clean = try exercise(digest, operation: "Clean")
+        precondition(clean && !fm.fileExists(atPath: record.path))
         let missing = try exercise(digest, operation: "Remove")
         precondition(!missing)
         let wrong = try exercise(String(repeating: "0", count: 64))

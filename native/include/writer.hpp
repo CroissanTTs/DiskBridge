@@ -5,6 +5,7 @@
 
 namespace db {
 void checkName(std::u16string_view name);
+void checkLabel(std::u16string_view label);
 Bytes securityDescriptor(const Inspector&,const Record&);
 Bytes inheritBasicRights(View sd,bool isDir);
 U64 fileTimeNow();
@@ -57,6 +58,7 @@ public:
     bool failed() const {return tx.failed();}
     void start();
     void finish();
+    void renameVolume(std::u16string_view expected,std::u16string_view desired);
     void sync();
     U64 create(U64 parent,std::u16string_view name,bool folder,const FileChanges& attrs={});
     void write(U64 ref,U64 offset,View bytes);

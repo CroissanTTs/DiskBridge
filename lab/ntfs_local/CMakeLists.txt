@@ -14,7 +14,7 @@ if(BUILD_TESTING)
   add_executable(ntfs_wide_engine_check wide_engine_case.cpp)
   # The probe needs a 160 GiB fixture and is only run by explicit request.
   # The whole-volume test creates two disposable regular files.
-  foreach(check IN ITEMS probe whole policy lease)
+  foreach(check IN ITEMS probe whole policy lease label)
     add_executable(ntfs_direct_${check} "${PROJECT_SOURCE_DIR}/macos/Direct/tests/${check}_case.cpp")
     target_include_directories(ntfs_direct_${check} PRIVATE "${PROJECT_SOURCE_DIR}/macos/Direct")
     target_link_libraries(ntfs_direct_${check} PRIVATE "-framework DiskArbitration" "-framework CoreFoundation"
@@ -25,10 +25,13 @@ if(BUILD_TESTING)
   add_test(NAME local_direct_whole
     COMMAND /usr/bin/python3 -Bu "${CMAKE_CURRENT_SOURCE_DIR}/whole.py" $<TARGET_FILE:ntfs_direct_whole>)
   set_tests_properties(local_direct_whole PROPERTIES LABELS "ntfs_local" RUN_SERIAL TRUE TIMEOUT 120)
+  add_test(NAME local_direct_label
+    COMMAND /usr/bin/python3 -Bu "${CMAKE_CURRENT_SOURCE_DIR}/label.py" $<TARGET_FILE:ntfs_direct_label>)
+  set_tests_properties(local_direct_label PROPERTIES LABELS "ntfs_local" RUN_SERIAL TRUE TIMEOUT 120)
   foreach(check IN ITEMS policy lease)
     add_test(NAME local_direct_${check} COMMAND ntfs_direct_${check})
   endforeach()
-  foreach(check IN ITEMS ntfs_direct_whole ntfs_direct_probe ntfs_direct_policy ntfs_direct_lease ntfs_wide_check ntfs_wide_io_check ntfs_wide_engine_check)
+  foreach(check IN ITEMS ntfs_direct_whole ntfs_direct_probe ntfs_direct_policy ntfs_direct_lease ntfs_direct_label ntfs_wide_check ntfs_wide_io_check ntfs_wide_engine_check)
     target_link_libraries(${check} PRIVATE bridgefs)
     target_compile_options(${check} PRIVATE -fblocks -Wall -Wextra -Wpedantic -Werror -Wno-unused-function)
     target_include_directories(${check} PRIVATE "${PROJECT_SOURCE_DIR}/native/tests")

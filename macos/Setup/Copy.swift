@@ -2,16 +2,49 @@
 import Foundation
 
 extension Phrase {
+    static let reviewRemoval = Self("卸载 Disk Bridge？", "移除 Disk Bridge？", "Uninstall Disk Bridge?")
+    static let reviewRescue = Self("清理 Disk Bridge 残留？", "清理 Disk Bridge 殘留？", "Remove leftover files?")
+    static let rescueButton = Self("清理残留…", "清理殘留⋯", "Clean Up…")
+    static let rescueConfirm = Self("确认清理", "確認清理", "Clean Up")
+    static let removalScope = Self("这会为本机所有用户停用服务，保留硬盘文件。", "這會為本機所有使用者停用服務，保留磁碟檔案。", "The service stops for everyone on this Mac. Files on external drives stay intact.")
+    static let removalTasks = Self("移除磁盘服务和当前用户的登录项", "移除磁碟服務與目前使用者的登入項目", "Remove the service and your login item")
+    static let removalFiles = Self("清除个人设置，将应用和缓存移到废纸篓。", "清除個人設定，將 App 和快取移到垃圾桶。", "Clear your settings and move the app and cache to the Trash.")
+    static let rescueFiles = Self("主程序已移走。清除个人设置，将缓存移到废纸篓。", "App 已移走。清除個人設定，將快取移到垃圾桶。", "The app is gone. Clear your settings and trash the cache.")
+    static let includeLogs = Self("同时将已完成的恢复记录移到废纸篓", "一併將已完成的復原記錄移到垃圾桶", "Also move completed recovery records to the Trash")
+    static let logsProtected = Self("如有未完成、被占用或无法识别的记录，将保留整个恢复目录。", "如有未完成、使用中或無法識別的記錄，將保留整個復原目錄。", "The folder stays if any record is pending, in use or unrecognized.")
+    static let removingApp = Self("正在卸载并检查残留…", "正在移除並檢查殘留⋯", "Checking removal…")
+    static let removalWait = Self("如系统提示，请确认移除磁盘服务。", "如系統提示，請確認移除磁碟服務。", "If prompted, confirm removal of the disk service.")
+    static let removalPrompt = Self("Disk Bridge 将移除已核对的磁盘服务，然后清理当前用户的安装。", "Disk Bridge 將移除已核對的磁碟服務，再清理目前使用者的安裝。", "Remove the verified disk service, then finish uninstalling Disk Bridge for this account.")
+    static let removedApp = Self("Disk Bridge 已卸载", "Disk Bridge 已移除", "Disk Bridge uninstalled")
+    static let removalPartial = Self("部分项目需要检查", "部分項目需要檢查", "Review remaining items")
+    static let removalChecked = Self("已核对系统服务、登录项和应用位置", "已核對系統服務、登入項目與 App 位置", "Service, login item and app location checked")
+    static let removalReview = Self("未能清理或核实以下项目", "未能清理或核實下列項目", "Could not remove or verify")
+    static let removalComplete = Self("已完成当前账户的清理。", "已完成目前帳號的清理。", "Cleanup finished for this account.")
+    static let logsRetained = Self("为保护未完成的数据，已保留整个恢复目录。", "為保護未完成的資料，已保留整個復原目錄。", "The recovery folder was kept to protect pending data.")
+    static let reviewPrivacy = Self("若「完全磁盘访问权限」中仍有 DiskBridge Access，请手动将它关闭或移除。其他权限由 macOS 管理。", "若「完全取用磁碟」仍列出 DiskBridge Access，請手動關閉或移除。其他權限由 macOS 管理。", "If DiskBridge Access is still listed under Full Disk Access, turn it off or remove it. macOS manages permission records.")
+    static let openPrivacy = Self("查看完全磁盘访问权限", "查看完全取用磁碟", "Review Full Disk Access")
+    static let residualService = Self("服务", "服務", "Service")
+    static let residualLogin = Self("登录项", "登入項目", "Login item")
+    static let residualSidebar = Self("访达边栏", "Finder 側邊欄", "Sidebar")
+    static let residualPrefs = Self("偏好设置", "偏好設定", "Settings")
+    static let residualCache = Self("缓存", "快取", "Cache")
+    static let residualApp = Self("应用", "App", "App")
+    static let residualLogs = Self("恢复目录已保留", "復原目錄已保留", "Recovery folder kept")
     static let setupDetected = Self("已检测到外接 NTFS 硬盘，目前以只读方式挂载。", "已偵測到外接 NTFS 磁碟，目前以唯讀方式掛載。", "External NTFS drive detected. It’s mounted read-only.")
     static let setupOnDemand = Self("要在访达中保存修改，请点「配置磁盘服务」并按提示授权。\n只想查看文件，可以点「稍后设置」。", "若要在 Finder 儲存變更，請按「設定磁碟服務」並依提示授權。\n只想查看檔案，可以按「稍後設定」。", "To save changes in Finder, set up the service and review disk access.\nJust viewing files? Choose Set Up Later.")
     static let setupTitle = Self("设置磁盘服务", "設定磁碟服務", "Set up disk access")
     static let setupUpdate = Self("更新磁盘服务", "更新磁碟服務", "Update disk access")
+    static let setupOrphan = Self("发现未卸载的磁盘服务", "發現未移除的磁碟服務", "Leftover disk service")
+    static let setupOrphanInfo = Self("已核对残留的服务文件。清理会停止并移除此服务，保留硬盘数据和恢复日志。清理后可重新配置。", "已核對殘留的服務檔案。清理會停止並移除此服務，保留磁碟資料與復原記錄。清理後可重新設定。", "The leftover service files match a known build. Remove them before setup. Your disk data and recovery logs will stay intact.")
+    static let setupClean = Self("清理残留服务…", "清理殘留服務⋯", "Remove Leftover Service…")
+    static let setupCleaning = Self("正在清理残留服务…", "正在清理殘留服務⋯", "Removing leftover service…")
+    static let setupCleanPrompt = Self("Disk Bridge 将停止并移除已核对的残留服务。不会安装新服务。", "Disk Bridge 將停止並移除已核對的殘留服務。不會安裝新服務。", "Stop and remove the verified leftover Disk Bridge service. No new service will be installed.")
     static let setupInstalled = Self("磁盘服务已就绪", "磁碟服務已就緒", "Disk service is ready")
     static let setupRemoved = Self("磁盘服务已卸载", "磁碟服務已移除", "Disk service removed")
     static let setupRemoveInfo = Self("退出后可把「应用程序」中的 Disk Bridge 移到废纸篓。偏好设置和恢复日志会保留。", "結束後可將「應用程式」中的 Disk Bridge 移到垃圾桶。偏好設定與復原記錄會保留。", "Quit and move Disk Bridge from Applications to the Trash. Your preferences and recovery logs are preserved.")
     static let setupCheck = Self("正在检查磁盘服务…", "正在檢查磁碟服務⋯", "Checking disk service…")
     static let setupTagline = Self("在访达中直接读写外接 NTFS 硬盘。", "在 Finder 直接讀寫外接 NTFS 磁碟。", "Read and write external NTFS drives in Finder.")
-    static let setupCurrentInfo = Self("此版本的磁盘服务已安装。若要卸载 Disk Bridge，请先移除服务，再把应用移到废纸篓。", "此版本的磁碟服務已安裝。如要移除 Disk Bridge，請先移除服務，再將 App 移到垃圾桶。", "To uninstall Disk Bridge, remove its disk service first. Then move the app to the Trash.")
+    static let setupCurrentInfo = Self("下方可单独卸载磁盘服务。要同时移除应用和个人设置，请在「设置」底部选择「彻底卸载 Disk Bridge」。", "下方可單獨移除磁碟服務。若要一併移除 App 和個人設定，請在「設定」下方選擇「完整移除 Disk Bridge」。", "Remove just the service here. To remove the app and preferences too, choose Uninstall Disk Bridge in Settings.")
     static let setupDoneInfo = Self("接入外接 NTFS 数据盘时，Disk Bridge 会提示你继续设置磁盘权限。现在可以关闭窗口。", "接上外接 NTFS 資料磁碟時，Disk Bridge 會提示你繼續設定磁碟權限。現在可以關閉視窗。", "Disk Bridge will guide you through disk access when you connect an external NTFS drive. You can close this window now.")
     static let setupFilesChecked = Self("已核对服务文件和应用身份", "已核對服務檔案與 App 身分", "App identity and service files verified")
     static let setupFilesRemoved = Self("已移除磁盘服务", "已移除磁碟服務", "Disk service removed")
@@ -55,10 +88,20 @@ extension Phrase {
 
 extension SetupOperation {
     var prompt: Phrase {
-        switch self { case .install: .setupInstallPrompt; case .update: .setupUpdatePrompt; case .remove: .setupRemovePrompt }
+        switch self {
+        case .install: .setupInstallPrompt
+        case .update: .setupUpdatePrompt
+        case .remove: .setupRemovePrompt
+        case .clean: .setupCleanPrompt
+        }
     }
     var progress: Phrase {
-        switch self { case .install: .setupInstalling; case .update: .setupUpdating; case .remove: .setupRemoving }
+        switch self {
+        case .install: .setupInstalling
+        case .update: .setupUpdating
+        case .remove: .setupRemoving
+        case .clean: .setupCleaning
+        }
     }
 }
 

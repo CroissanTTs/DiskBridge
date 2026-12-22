@@ -29,6 +29,7 @@ public:
     void verifyCommitted() override;
     void checkpoint();
     void complete() override;
+    void beginClean();
     bool ownsDirty() const override;
     bool hasHistory() const;
 };

@@ -15,10 +15,16 @@ private final class SetupSurface: NSView {
 @MainActor final class SetupWindow: NSObject, NSWindowDelegate {
     enum Page: Equatable {
         case checking, copy, offline, ready(InstallPlan.State), progress(SetupOperation), issue(SetupIssue), installed, removed
-        var busy: Bool { if case .progress = self { return true }; return false }
+        case review(rescue: Bool), uninstalling, uninstalled(RemovalResult)
+        var busy: Bool { if case .progress = self { return true }; return self == .uninstalling }
         var canRemove: Bool { self == .ready(.current) || self == .offline }
+        var reviewing: Bool { if case .review = self { return true }; return false }
+        var finished: Bool { if case .uninstalled = self { return true }; return false }
     }
-    enum Action: Equatable { case perform(SetupOperation), confirmRemoval, showApplications, open, refresh, close }
+    enum Action: Equatable {
+        case perform(SetupOperation), confirmRemoval, showApplications, open, refresh, close
+        case reviewRescue, uninstall(includeLogs: Bool), privacy
+    }
 
     let window: NSWindow
     private let content: SetupSurface
@@ -34,9 +40,11 @@ private final class SetupSurface: NSView {
     private let primary = NSButton()
     private let close = NSButton()
     private let remove = NSButton()
+    private let logs = NSButton(checkboxWithTitle: "", target: nil, action: nil)
     private let spinner = NSProgressIndicator()
     private var action: Action?
     var detected = false
+    var allowRescue = false
     private(set) var page: Page = .checking
     private(set) var language = AppLanguage.system
     var onAction: ((Action) -> Void)?
@@ -82,12 +90,16 @@ private final class SetupSurface: NSView {
         symbol.contentTintColor = .systemTeal
         place(symbol, 15, 17, 32, 32, in: card)
         service.font = .systemFont(ofSize: 14, weight: .semibold)
-        place(service, 58, 12, 372, 21, in: card)
+        place(service, 58, 9, 372, 21, in: card)
         admin.font = .systemFont(ofSize: 12)
         admin.textColor = .secondaryLabelColor
-        place(admin, 58, 34, 377, 28, in: card)
+        admin.maximumNumberOfLines = 0
+        place(admin, 58, 30, 377, 35, in: card)
         hint.font = .systemFont(ofSize: 13)
         place(hint, 30, 248, 450, 60)
+        logs.identifier = .init("include-logs")
+        logs.font = .systemFont(ofSize: 13)
+        place(logs, 30, 244, 450, 23)
         for b in [close, primary, remove] {
             b.bezelStyle = .rounded
             b.target = self
@@ -112,6 +124,7 @@ private final class SetupSurface: NSView {
     }
 
     func show(_ state: Page) {
+        if state != page { logs.state = .off }
         page = state
         let locked = state.busy
         let working = locked || state == .checking
@@ -120,6 +133,9 @@ private final class SetupSurface: NSView {
         var button: Phrase = .setupRetry
         var command: Action? = .refresh
         var warning = false
+        var subtitle: Phrase = detected ? .setupDetected : .setupTagline
+        var cardTitle = "DiskBridge Access"
+        var cardDetail: String?
         switch state {
         case .copy:
             title = .setupCopyTitle; note = .setupCopyDetail; button = .setupCopyButton; command = .showApplications
@@ -131,6 +147,8 @@ private final class SetupSurface: NSView {
             title = .setupTitle; note = .setupLater; button = .setupContinue; command = .perform(.install)
         case .ready(.previous):
             title = .setupUpdate; note = .setupUpdateInfo; button = .setupUpgrade; command = .perform(.update)
+        case .ready(.orphan):
+            title = .setupOrphan; note = .setupOrphanInfo; button = .setupClean; command = .perform(.clean)
         case .ready(.current):
             title = .setupInstalled; note = .setupCurrentInfo; button = .setupClose; command = .close
         case .installed:
@@ -143,16 +161,48 @@ private final class SetupSurface: NSView {
         case .removed:
             title = .setupRemoved; note = .setupRemoveInfo
             button = .setupClose; command = .close
+            subtitle = .setupPreserved
+        case .review(let rescue):
+            title = rescue ? .reviewRescue : .reviewRemoval
+            subtitle = .removalScope
+            note = .logsProtected
+            cardTitle = language(.removalTasks)
+            cardDetail = language(rescue ? .rescueFiles : .removalFiles)
+            button = rescue ? .rescueConfirm : .setupRemove
+            command = .uninstall(includeLogs: false)
+        case .uninstalling:
+            title = .removingApp; note = .removalWait; command = nil
+            subtitle = .setupPreserved
+            cardTitle = language(.removalTasks)
+            cardDetail = language(.logsProtected)
+        case .uninstalled(let result):
+            warning = !result.subtracting(.journals).isEmpty
+            title = warning ? .removalPartial : .removedApp
+            subtitle = .setupPreserved
+            note = .reviewPrivacy; button = .openPrivacy; command = .privacy
+            cardTitle = language(warning ? .removalReview : .removalChecked)
+            let items: [(RemovalResult, Phrase)] = [
+                (.service, .residualService), (.login, .residualLogin), (.sidebar, .residualSidebar),
+                (.preferences, .residualPrefs), (.cache, .residualCache), (.app, .residualApp), (.journals, .residualLogs)
+            ]
+            cardDetail = warning
+                ? items.compactMap { result.contains($0.0) ? language($0.1) : nil }.joined(separator: " · ")
+                : language(result.contains(.journals) ? .logsRetained : .removalComplete)
         case .issue(let issue):
             title = .setupAttention; note = issue.message; warning = issue != .cancelled
         }
         action = command
         heading.stringValue = language(title)
-        subhead.stringValue = language(state == .removed ? .setupPreserved : (detected ? .setupDetected : .setupTagline))
+        subhead.stringValue = language(subtitle)
+        logs.title = language(.includeLogs)
+        logs.isHidden = !state.reviewing
+        hint.frame = state.reviewing ? NSRect(x: 30, y: 270, width: 450, height: 39)
+                                    : NSRect(x: 30, y: 248, width: 450, height: 60)
+        hint.font = .systemFont(ofSize: state.reviewing ? 12 : 13)
         hint.stringValue = language(state == .ready(.fresh) && detected ? .setupOnDemand : note)
-        hint.textColor = .labelColor
-        let done = state == .ready(.current) || state == .installed || state == .removed
-        let shape = warning ? "exclamationmark.triangle" : (done ? "checkmark.shield.fill" : "lock.shield")
+        hint.textColor = state.reviewing ? .secondaryLabelColor : .labelColor
+        let done = state == .ready(.current) || state == .installed || state == .removed || state.finished
+        let shape = state.reviewing ? "trash" : (warning ? "exclamationmark.triangle" : (done ? "checkmark.shield.fill" : "lock.shield"))
         symbol.contentTintColor = warning ? .systemOrange : .systemTeal
         symbol.image = NSImage(systemSymbolName: shape, accessibilityDescription: nil)?
             .withSymbolConfiguration(.init(pointSize: 24, weight: .medium))
@@ -160,20 +210,26 @@ private final class SetupSurface: NSView {
         case .copy: .setupCopyCard
         case .offline: .setupFilesChecked
         case .removed: .setupFilesRemoved
-        case .ready(.current), .installed: .setupFilesChecked
+        case .ready(.current), .ready(.orphan), .installed: .setupFilesChecked
         case .ready(.conflict), .issue: .setupNoChange
         default: .setupAdmin
         }
-        admin.stringValue = language(detail)
+        service.stringValue = cardTitle
+        admin.stringValue = cardDetail ?? language(detail)
+        admin.toolTip = admin.stringValue
         languages.isEnabled = !locked
         window.standardWindowButton(.closeButton)?.isEnabled = !locked
         primary.title = language(button)
+        primary.identifier = state.reviewing ? .init("confirm-uninstall") : nil
+        primary.keyEquivalent = state.reviewing ? "" : "\r"
+        primary.bezelColor = state.reviewing ? .systemRed : .controlAccentColor
         primary.isEnabled = command != nil
         primary.isHidden = working
-        close.title = language(detected && state != .removed ? .later : .setupClose)
+        close.title = language(state.reviewing ? .setupCancel : (detected && state != .removed ? .later : .setupClose))
         close.isHidden = locked || state == .removed || state == .ready(.current)
-        remove.isHidden = !state.canRemove
-        remove.title = language(.setupUninstall)
+        let rescue = state == .copy && allowRescue
+        remove.isHidden = !state.canRemove && !rescue
+        remove.title = language(rescue ? .rescueButton : .setupUninstall)
         for b in [primary, close, remove] {
             b.sizeToFit()
             var f = b.frame
@@ -192,6 +248,8 @@ private final class SetupSurface: NSView {
         guard !page.busy && sender.isEnabled && !sender.isHidden else { return }
         if sender === close { onAction?(.close) }
         else if sender === remove && page.canRemove { onAction?(.confirmRemoval) }
+        else if sender === remove && page == .copy && allowRescue { onAction?(.reviewRescue) }
+        else if sender === primary && page.reviewing { onAction?(.uninstall(includeLogs: logs.state == .on)) }
         else if sender === primary, let action { onAction?(action) }
     }
 }

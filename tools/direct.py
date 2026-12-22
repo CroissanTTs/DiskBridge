@@ -24,6 +24,7 @@ HERE = ROOT / "macos/Direct"
 MENU = Path("Applications/Disk Bridge.app")
 LEGACY_MENU = Path("Applications/DiskBridge Direct.app")
 ACCESS = Path("Library/PrivilegedHelperTools/DiskBridge Access.app")
+BROKER = Path("Library/PrivilegedHelperTools/DiskBridge Access")
 AGENT = Path("Library/LaunchAgents/app.diskbridge.direct.menu.plist")
 DAEMON = Path("Library/LaunchDaemons/app.diskbridge.direct.access.plist")
 MENU_BINARY = MENU / "Contents/MacOS/Disk Bridge"
@@ -33,7 +34,7 @@ BUNDLE = "app.diskbridge.direct"
 WORKER_ID = BUNDLE + ".volume"
 PKG = BUNDLE + ".install"
 VERSION = "0.4.0"
-BUILD = 56
+BUILD = 60
 LANGUAGES = ("en", "zh-Hans", "zh-Hant")
 RESOURCES = HERE / "Resources"
 MIN_OS = "26.4"
@@ -92,12 +93,22 @@ def write_localized_info(contents, info, prompts):
         path.write_bytes(plistlib.dumps(descriptions, fmt=plistlib.FMT_BINARY))
 
 
+def sidebar_sources(work):
+    bridge = work / "SidebarList.o"
+    run("xcrun", "clang", "-fobjc-arc", "-O2", "-Wall", "-Wextra", "-Wpedantic", "-Werror",
+        "-mmacosx-version-min=" + MIN_OS, "-c", HERE / "SidebarList.m", "-o", bridge)
+    return ["-import-objc-header", HERE / "SidebarList.h", "-framework", "CoreServices", bridge,
+            HERE / "VolumeSidebar.swift", HERE / "FinderSidebar.swift"]
+
+
 def build(root, work, trial, *, image=None):
     prompts = {language: privacy_text(language) for language in LANGUAGES}
     for app, binary, identifier, title, kind in (
         (MENU, MENU_BINARY.name, BUNDLE, "Disk Bridge", "LSUIElement"),
         (ACCESS, "DiskBridgeAccess", SERVICE, "DiskBridge Access", "LSBackgroundOnly"),
     ):
+        if app == ACCESS and image is not None:
+            continue
         path = root / app / "Contents"
         for child in ("MacOS", "Resources"):
             (path / child).mkdir(parents=True)
@@ -122,7 +133,8 @@ def build(root, work, trial, *, image=None):
         shutil.copyfile(ROOT / "LICENSE", path / "Resources/LICENSE.txt")
     icon = root / MENU / "Contents/Resources/DiskBridge.icns"
     make_icon(work, icon)
-    shutil.copyfile(icon, root / ACCESS / "Contents/Resources/DiskBridge.icns")
+    if image is None:
+        shutil.copyfile(icon, root / ACCESS / "Contents/Resources/DiskBridge.icns")
     common = ["xcrun", "clang++", "-std=c++20", "-fblocks", "-O3",
               "-mmacosx-version-min=" + MIN_OS, "-Wall", "-Wextra", "-Werror", "-Wpedantic",
               "-Wno-unused-function", "-Wl,-dead_strip", "-I", ROOT / "native/public"]
@@ -141,19 +153,29 @@ def build(root, work, trial, *, image=None):
         import drag_service
         common.append("-DDISKBRIDGE_DRAG")
         libs.extend(["-framework", "Security"])
-        worker = root / drag_service.WORKER
-    else:
-        worker = root / WORKER
+    worker = root / WORKER
     worker.parent.mkdir()
     flags = ["-DDISKBRIDGE_DIRECT_TRIAL", "-DDISKBRIDGE_QUEUE_TRIAL", "-I", trial] if trial else []
     run(*common, *flags, HERE / "Volume.cpp", output / "native/libbridgefs.a", *libs, "-o", worker)
     seal = sign(worker, WORKER_ID)
-    run(*common, '-DDB_WORKER_HASH="' + seal + '"', HERE / "Access.cpp", *libs,
-        "-o", root / ACCESS / "Contents/MacOS/DiskBridgeAccess")
-    sign(root / ACCESS, SERVICE)
+    broker = ACCESS / "Contents/MacOS/DiskBridgeAccess" if image is None else BROKER
+    linker = []
+    if image is not None:
+        (root / broker).parent.mkdir(parents=True)
+        # A plain, independently sealed Mach-O. The privileged service must
+        # never execute a path that a Finder user can replace.
+        embedded = work / "AccessInfo.plist"
+        metadata(embedded, {"CFBundleIdentifier": SERVICE, "CFBundleName": broker.name,
+                            "CFBundleDisplayName": broker.name, "CFBundleExecutable": broker.name,
+                            "CFBundleVersion": str(BUILD), "CFBundleShortVersionString": VERSION,
+                            "DiskBridgePrivateTrial": False, **prompts["en"]})
+        for arg in ("-sectcreate", "__TEXT", "__info_plist", embedded):
+            linker.extend(("-Xlinker", arg))
+    run(*common, '-DDB_WORKER_HASH="' + seal + '"', HERE / "Access.cpp", *libs, *linker, "-o", root / broker)
+    sign(root / (ACCESS if image is None else broker), SERVICE)
     metadata(root / DAEMON, {
         "Label": SERVICE,
-        "ProgramArguments": [str(Path("/") / ACCESS / "Contents/MacOS/DiskBridgeAccess")],
+        "ProgramArguments": [str(Path("/") / broker)],
         "AssociatedBundleIdentifiers": [BUNDLE],
         "MachServices": {SERVICE: True}, "UserName": "root", "ProcessType": "Interactive",
     })
@@ -161,8 +183,8 @@ def build(root, work, trial, *, image=None):
     if image is not None:
         import drag
         for entry in (root / "Library").rglob("*"):
-            entry.chmod(0o755 if entry.is_dir() or entry.parent.name in ("MacOS", "Helpers") else 0o644)
-        parts, files, prior, old, prior_seal = drag_service.prepare(work, root, image.upgrade_from)
+            entry.chmod(0o755 if entry.is_dir() or entry == root / broker else 0o644)
+        parts, files, prior, old, prior_seal = drag_service.prepare(work, root, image.upgrade_from, seal)
         swift.extend(drag.configure(work, root / MENU, parts, files, prior, old, prior_seal))
     run("xcrun", "swiftc", "-swift-version", "6", "-parse-as-library", "-O", "-warnings-as-errors",
         "-module-name", "DiskBridgeMenu", "-target", ARCH + "-apple-macosx" + MIN_OS, "-D", "DISKBRIDGE_DIRECT", *swift,
@@ -173,9 +195,9 @@ def build(root, work, trial, *, image=None):
         HERE / "Connection.swift", HERE / "QuickState.swift", HERE / "QuickPanel.swift",
         HERE / "EjectReport.swift", HERE / "OpenApplications.swift",
         HERE / "EjectNotifications.swift", HERE / "EjectDiagnostics.swift",
-        HERE / "AccessSetup.swift", HERE / "AccessPanel.swift",
+        HERE / "AccessSetup.swift", HERE / "AccessPanel.swift", HERE / "RenamePanel.swift",
         HERE / "Startup.swift", HERE / "MenuPresence.swift", HERE / "SettingsPanel.swift",
-        HERE / "Tray.swift", "-o", root / MENU_BINARY)
+        *sidebar_sources(work), HERE / "Tray.swift", "-o", root / MENU_BINARY)
     sign(root / MENU, BUNDLE)
     for entry in root.rglob("*"):
         need(not entry.is_symlink(), "Unexpected symlink")

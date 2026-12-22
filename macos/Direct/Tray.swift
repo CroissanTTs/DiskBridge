@@ -8,6 +8,7 @@ import ServiceManagement
     let control = Pipe()
     let events = Pipe()
     var view: ProgressView
+    var resumingLabel: String?
 
     init(_ volume: TrayVolume) {
         view = ProgressView(volume)
@@ -20,11 +21,12 @@ import ServiceManagement
         process.standardError = FileHandle.nullDevice
     }
     @discardableResult func send(_ command: UInt8) -> Bool {
+        sendFrame(Data([command]))
+    }
+    func sendFrame(_ frame: Data) -> Bool {
         guard process.isRunning else { return false }
-        do {
-            try control.fileHandleForWriting.write(contentsOf: Data([command]))
-            return true
-        } catch { return false }
+        let fd = control.fileHandleForWriting.fileDescriptor
+        return frame.withUnsafeBytes { Darwin.write(fd, $0.baseAddress, $0.count) == $0.count }
     }
 }
 
@@ -37,6 +39,8 @@ import ServiceManagement
     private let loginLaunch: () -> Bool
     private let diagnostics: EjectDiagnostics
     private let confirmEject: @MainActor ([TrayVolume], AppLanguage) -> Bool
+    private let confirmRename: @MainActor (TrayVolume, String, AppLanguage) -> String?
+    private let liveForRename: (String, UInt64) -> Bool
     private let ejectDisk: @Sendable ([TrayVolume]) throws -> Void
     private var selectedFailure: String?
     private var selectedReport: EjectReport? {
@@ -44,6 +48,7 @@ import ServiceManagement
     }
     private let menu = NSMenu()
     private lazy var presence = MenuPresence(item: status, preferences: preferences)
+    private lazy var sidebar = FinderSidebar(preferences: preferences)
     private var preferencesPanel: SettingsPanel?
     private var version: String {
         let info = Bundle.main.infoDictionary
@@ -75,25 +80,44 @@ import ServiceManagement
     private var setupInProgress: Bool { accessPanel?.window.isVisible == true }
     private var entryAccess = EntryAccess()
     private var notice: String {
-        [last, workers.isEmpty ? nil : entryAccess.warning].compactMap { $0 }.map(language.callAsFunction)
+        [last, workers.isEmpty ? nil : entryAccess.warning, sidebar.warning].compactMap { $0 }.map(language.callAsFunction)
             .joined(separator: "\n")
     }
-    private var last: Phrase?
+    private var driveNotice = DriveNotice()
+    private var last: Phrase? {
+        get { driveNotice.text }
+        set { driveNotice = DriveNotice(newValue) }
+    }
     private struct EjectAttempt {
         let group: [TrayVolume]
         let managed: Set<Attachment>
         var singleWorker: Bool { managed.count == 1 && group.count == 1 }
     }
     private var ejecting: EjectAttempt?
+    private struct RenameAttempt {
+        let id: Attachment
+        let device, name: String
+    }
+    private var renaming: RenameAttempt?
+    private var resumeAfterRename: RenameAttempt?
     #if DISKBRIDGE_DRAG
     weak var serviceController: FirstRun?
     private var serviceVerified = false
     private var managingService = false
     private weak var serviceItem: NSMenuItem?
     private var canManageService: Bool { !busy && !setupInProgress && workers.isEmpty }
-    private var busy: Bool { quitting || ejecting != nil || managingService }
+    private var busy: Bool { quitting || ejecting != nil || renaming != nil || managingService }
 
     var hasSetupDrive: Bool { setupDrives.available }
+    var removalSidebar: FinderSidebar { sidebar }
+    func prepareToLeave() {
+        presence.stopObserving()
+        preferencesPanel?.window.close()
+        refreshTask?.cancel()
+        settleTask?.cancel()
+        discoveryTimeout?.cancel()
+        NSWorkspace.shared.notificationCenter.removeObserver(self)
+    }
     func acknowledgeDrives() { setupDrives.acknowledge() }
     #if DISKBRIDGE_SETUP_TESTS
     var testAccess: NSWindow? { accessPanel?.window }
@@ -101,9 +125,14 @@ import ServiceManagement
     var testManaging: Bool { managingService }
     var testServiceAction: NSMenuItem? { serviceItem }
     var testAdmission: ((TrayVolume) -> Void)?
+    private(set) var testSettingsShows = 0
     func testScan() { setupDrives.invalidate(); refresh() }
     func testMount() { changed(Notification(name: NSWorkspace.didMountNotification)) }
     func testManage() { manageService() }
+    func testSettings() -> NSWindow {
+        showSettings()
+        return preferencesPanel!.window
+    }
     func testAutomatic(_ enabled: Bool) { setAutomatic(enabled) }
     #endif
 
@@ -117,17 +146,18 @@ import ServiceManagement
         serviceController.checkService(reason)
     }
 
-    func finishManaging(_ option: AppLanguage?, verified: Bool, permissions: Bool) {
+    func finishManaging(_ option: AppLanguage?, verified: Bool, permissions: Bool, returnToSettings: Bool) {
         managingService = false
         serviceVerified = verified
         if let option { changeLanguage(option) }
         if verified && permissions && !access.complete { presentAccess() }
+        if returnToSettings { showSettings() }
         render()
         refresh()
     }
     #else
     private let serviceVerified = true
-    private var busy: Bool { quitting || ejecting != nil }
+    private var busy: Bool { quitting || ejecting != nil || renaming != nil }
     #endif
 
     private var key: String { scopePolicy.key }
@@ -139,6 +169,8 @@ import ServiceManagement
          loginLaunch: @escaping () -> Bool = { Startup.loginEvent(NSAppleEventManager.shared().currentAppleEvent) },
          diagnostics: EjectDiagnostics = EjectDiagnostics(),
          confirmEject: @escaping @MainActor ([TrayVolume], AppLanguage) -> Bool = Tray.confirm,
+         confirmRename: @escaping @MainActor (TrayVolume, String, AppLanguage) -> String? = RenamePanel.ask,
+         liveForRename: @escaping (String, UInt64) -> Bool = EntryAccess.live,
          ejectDisk: @escaping @Sendable ([TrayVolume]) throws -> Void = Catalog.eject) {
         self.status = item
         self.preferences = preferences
@@ -148,6 +180,8 @@ import ServiceManagement
         self.loginLaunch = loginLaunch
         self.diagnostics = diagnostics
         self.confirmEject = confirmEject
+        self.confirmRename = confirmRename
+        self.liveForRename = liveForRename
         self.ejectDisk = ejectDisk
         super.init()
         diagnostics.language = language
@@ -170,6 +204,8 @@ import ServiceManagement
     func applicationDidFinishLaunching(_ notification: Notification) {
         signal(SIGPIPE, SIG_IGN)
         let login = loginLaunch()
+        sidebar.onChange = { [weak self] in self?.render() }
+        syncSidebar()
         presence.onChange = { [weak self] visible in
             guard let self else { return }
             if !visible { popup?.close() }
@@ -248,6 +284,7 @@ import ServiceManagement
             guard !Task.isCancelled else { return }
             checking = false
             failed = current == nil
+            driveNotice.reconcile(current)
             if let current {
                 physical = current
                 let keys = Set(current.map(Attachment.init))
@@ -258,7 +295,22 @@ import ServiceManagement
                 offerSetup(waiting)
                 if serviceVerified {
                     checkAccessIfNeeded(waiting)
-                    for candidate in schedule.admit(waiting, enabled: automatic && !busy) { start(candidate) }
+                    // Only re-admit the exact partition, after the native
+                    // read-only mount has also adopted the new name.
+                    let resume = resumeAfterRename
+                    if let resume, !busy {
+                        resumeAfterRename = nil
+                        if automatic, let current = waiting.first(where: { Attachment($0) == resume.id }),
+                           current.child.device == resume.device, Connections.eligible(current),
+                           VolumeLabel.matches(resume.name, mount: current.mount) {
+                            schedule.retry([resume.id])
+                        } else if automatic {
+                            last = .labelOffline
+                        }
+                    }
+                    for candidate in schedule.admit(waiting, enabled: automatic && !busy) {
+                        start(candidate, resuming: Attachment(candidate) == resume?.id ? resume?.name : nil)
+                    }
                 }
             } else {
                 setupDrives.invalidate()
@@ -271,7 +323,7 @@ import ServiceManagement
             render()
         }
     }
-    private func start(_ volume: TrayVolume) {
+    private func start(_ volume: TrayVolume, resuming: String? = nil) {
         let id = Attachment(volume)
         guard serviceVerified, automatic, !busy, workers[id] == nil, !workers.values.contains(where: {
             $0.view.original.child.device == volume.child.device
@@ -279,13 +331,15 @@ import ServiceManagement
         #if DISKBRIDGE_DRAG && DISKBRIDGE_SETUP_TESTS
         if let testAdmission { testAdmission(volume); return }
         #endif
-        last = nil
+        last = resuming == nil ? nil : .labelSaved
         problems[id] = nil
         let job = Job(volume)
+        job.resumingLabel = resuming
         do { try job.process.run() }
         catch {
             job.view.apply("failed\t5 access service")
             problems[id] = job.view
+            if resuming != nil { last = .labelOffline }
             return
         }
         workers[id] = job
@@ -302,6 +356,17 @@ import ServiceManagement
             self?.completed(id, job, exit)
         }
     }
+    private func syncSidebar() {
+        guard sidebar.enabled && entryAccess.checked else { sidebar.update([]); return }
+        let volumes = workers.values.compactMap { job -> SidebarVolume? in
+            let view = job.view
+            guard view.canOpen, job.process.isRunning, view.endpoint != 0,
+                  Catalog.validMount(view.path) else { return nil }
+            return SidebarVolume(path: view.path, endpoint: view.endpoint)
+        }
+        sidebar.update(Set(volumes))
+    }
+
     private func checkEntry(_ job: Job) {
         guard enabled, !busy, job.process.isRunning, entryAccess.begin(job.view) else { return }
         let id = Attachment(job.view.original)
@@ -316,14 +381,37 @@ import ServiceManagement
             guard let self else { return }
             let current = job != nil && workers[id] === job && job?.view.endpoint == stamp
             entryAccess.finish(current ? result : .changed)
+            syncSidebar()
+            if !current, let other = workers.values.first(where: { $0.view.canOpen }) { checkEntry(other) }
             render()
         }
     }
     private func update(_ job: Job) {
-        if job.view.state == .ready { checkEntry(job) }
+        if job.view.state == .ready {
+            if let name = job.resumingLabel {
+                job.resumingLabel = nil
+                if job.view.label?.utf8.elementsEqual(name.utf8) == true &&
+                    VolumeLabel.matches(name, mount: job.view.path) {
+                    last = .labelSaved
+                } else {
+                    last = .labelStale
+                    job.send(112)
+                }
+            }
+            checkEntry(job)
+        }
+        syncSidebar()
         if job.view.state == .busy || job.view.state == .stopped {
             let view = job.view
-            if ejecting?.managed.contains(Attachment(view.original)) == true {
+            if renaming?.id == Attachment(view.original) {
+                renaming = nil
+                if view.state == .stopped { last = .saveFailed }
+                else if view.refusal == .inUse { last = .labelBusy }
+                else if view.refusal == .changed { last = .labelCancelled }
+                else { last = .labelBlocked }
+                showRenameFeedback()
+                refresh(delay: 350)
+            } else if ejecting?.managed.contains(Attachment(view.original)) == true {
                 let mount = EjectMount(view.volume, endpoint: view.endpoint)
                 failEject(view.volume, view.state == .stopped ? .verification : view.refusal, [mount])
             } else if !diagnostics.hasAttempt(view.original.connection) || view.state == .stopped {
@@ -342,14 +430,18 @@ import ServiceManagement
             }
         }
         if job.view.state == .stopped { warnIfHidden(job.view) }
+        if job.view.state == .renaming { verifyMessage?.stringValue = language(.renaming) }
         if job.view.canOpen && !enabled && job.view.state != .busy { job.send(112) }
         render()
     }
     private func completed(_ id: Attachment, _ job: Job, _ exit: Int32) {
         guard workers[id] === job else { return }
         workers[id] = nil
+        syncSidebar()
         let view = job.view
         let requested = ejecting?.managed.contains(id) == true
+        let change = renaming?.id == id ? renaming : nil
+        if change != nil { renaming = nil }
         let retry = exit != 0 && automatic && !busy && schedule.retryNativeBusy(view)
         if retry {
             last = .systemBusy
@@ -367,6 +459,15 @@ import ServiceManagement
                     presentAccess()
                 }
             }
+        } else if let change, view.state == .renamed || view.state == .renameOffline {
+            physical.removeAll { Attachment($0) == id }
+            if let path = view.restoredPath, VolumeLabel.matches(change.name, mount: path) {
+                resumeAfterRename = change
+                last = .labelSaved
+            } else {
+                last = view.restoredPath == nil ? .labelOffline : .labelStale
+            }
+            showRenameFeedback()
         } else if view.state == .interrupted {
             problems[id] = view
             last = view.hint ?? view.status
@@ -374,7 +475,7 @@ import ServiceManagement
             abortQuit()
         } else if view.mayUnplug {
             physical.removeAll { $0.connection == id.whole }
-            last = .diskEjected(view.original.name)
+            driveNotice = DriveNotice(.diskEjected(view.original.name), ejected: [view.original])
             diagnostics.clear(id.whole)
             if requested { ejecting = nil }
         } else if view.state == .disconnected {
@@ -383,7 +484,15 @@ import ServiceManagement
         } else if requested && (ejecting?.singleWorker == true || view.state != .paused) {
             failEject(view.original, .changed)
         }
-        warnIfHidden(view, workerFailed: exit != 0 || !view.terminal)
+        if change != nil && (exit != 0 || !view.terminal || view.state == .failed) {
+            last = .labelUnverified
+            showRenameFeedback()
+        } else if job.resumingLabel != nil && !retry {
+            last = .labelOffline
+            showRenameFeedback()
+        } else {
+            warnIfHidden(view, workerFailed: exit != 0 || !view.terminal)
+        }
         if !workers.values.contains(where: { $0.view.state == .verifying }) {
             verifyPanel?.orderOut(nil)
             verifyPanel = nil
@@ -460,6 +569,12 @@ import ServiceManagement
             if case let .eject(group) = item.action,
                group.contains(where: { workers[Attachment($0)]?.view.canEject == false }) { item.action = nil }
             result.append(item)
+            if case let .open(volume) = item.action,
+               let job = workers[Attachment(volume)], automatic, job.process.isRunning,
+               job.view.canRename, job.view.volume == volume {
+                result.append(MenuRow(title: language(.renameMenu), action: .rename(volume, job.view.endpoint),
+                                      symbol: "pencil", indent: 1))
+            }
         }
         for job in workers.values where job.view.state == .stopped {
             if !display.contains(where: { $0.connection == job.view.original.connection && $0.mounted }) {
@@ -631,7 +746,11 @@ import ServiceManagement
                 NSWorkspace.shared.open(url)
             }
         case .locate:
+            #if DISKBRIDGE_DRAG
+            let helper = URL(fileURLWithPath: "/" + InstallPlan.broker)
+            #else
             let helper = URL(fileURLWithPath: "/Library/PrivilegedHelperTools/DiskBridge Access.app")
+            #endif
             NSWorkspace.shared.activateFileViewerSelecting([helper])
         case .verify:
             guard !busy else { return }
@@ -711,6 +830,9 @@ import ServiceManagement
     }
 
     private func showSettings(warning: Phrase? = nil) {
+        #if DISKBRIDGE_DRAG
+        if managingService { serviceController?.reveal(); return }
+        #endif
         if setupInProgress && warning == nil { accessPanel?.show(); return }
         popup?.close()
         if preferencesPanel == nil {
@@ -730,12 +852,17 @@ import ServiceManagement
         if let warning { preferencesPanel?.showWarning(warning) }
         startup.refresh()
         renderSettings()
+        #if DISKBRIDGE_SETUP_TESTS && DISKBRIDGE_DRAG
+        testSettingsShows += 1
+        #else
         if warning == nil { preferencesPanel?.show() }
         else { preferencesPanel?.window.orderFrontRegardless() }
+        #endif
     }
 
     private var verificationText: String? {
-        workers.values.first(where: { $0.view.state == .verifying }).map { language($0.view.status) }
+        workers.values.first(where: { $0.view.state == .verifying || $0.view.state == .renaming })
+            .map { language($0.view.status) }
     }
 
     private func changeLanguage(_ option: AppLanguage) {
@@ -764,18 +891,36 @@ import ServiceManagement
         else if volumes.isEmpty { message = language(.empty) }
         else { message = language(.volumeCount(volumes.count)) }
         panel.update(login: startup.enabled, system: startup.system, visible: presence.visible,
-                     automatic: automatic, authorized: access.complete, busy: busy, message: message)
+                     automatic: automatic, sidebar: sidebar.enabled, authorized: access.complete, busy: busy, message: message)
     }
 
     private func settingsAction(_ action: SettingsPanel.Action) {
         guard let panel = preferencesPanel else { return }
         defer { renderSettings() }
         switch action {
+        #if DISKBRIDGE_DRAG
+        case .uninstall:
+            guard canManageService else {
+                guard panel.window.attachedSheet == nil else { return }
+                let notice = NSAlert()
+                notice.messageText = language(.setupAttention)
+                notice.informativeText = language(.setupInUse)
+                notice.addButton(withTitle: language(.ok))
+                notice.beginSheetModal(for: panel.window)
+                return
+            }
+            panel.window.orderOut(nil)
+            beginService(.uninstall)
+        #endif
         case .login(let requested):
             startup.setEnabled(requested)
             if requested && startup.system == .needsApproval { settings(privacy: false) }
         case .visibility(let shown):
             presence.setVisible(shown)
+        case .sidebar(let shown):
+            sidebar.enabled = shown
+            syncSidebar()
+            render()
         case .automatic(let requested):
             guard !busy, !setupInProgress else { return }
             setAutomatic(requested)
@@ -810,6 +955,36 @@ import ServiceManagement
         box.addButton(withTitle: language(.cancel))
         NSApp.activate()
         return box.runModal() == .alertFirstButtonReturn
+    }
+
+    private func showRenameFeedback() {
+        render()
+        if preferencesPanel?.window.isVisible != true, popup?.isShown != true { showPanel() }
+    }
+
+    private func rename(_ volume: TrayVolume, endpoint: UInt64) {
+        let id = Attachment(volume)
+        func current(_ job: Job) -> Bool {
+            !busy && !failed && automatic && workers[id] === job && job.process.isRunning &&
+                job.view.canRename && job.view.volume == volume && job.view.endpoint == endpoint &&
+                liveForRename(volume.mount, endpoint)
+        }
+        guard let job = workers[id], current(job), let old = job.view.label else {
+            last = .labelCancelled
+            showRenameFeedback()
+            refresh()
+            return
+        }
+        guard let name = confirmRename(volume, old, language) else { return }
+        guard current(job), let frame = VolumeLabel.command(from: old, to: name), job.sendFrame(frame) else {
+            last = .labelCancelled
+            showRenameFeedback()
+            refresh()
+            return
+        }
+        renaming = RenameAttempt(id: id, device: volume.child.device, name: name)
+        last = .renaming
+        render()
     }
 
     private func failEject(_ volume: TrayVolume, _ reason: EjectReason, _ mounts: [EjectMount] = []) {
@@ -875,7 +1050,7 @@ import ServiceManagement
                 failEject(disk, reason, mounts)
             } else {
                 diagnostics.clear(disk.connection)
-                last = .ejected
+                driveNotice = DriveNotice(.ejected, ejected: before)
                 ejecting = nil
             }
             refresh()
@@ -897,6 +1072,7 @@ import ServiceManagement
         case .privacy: settings(privacy: true)
         case .settings, .background: settings(privacy: false)
         case .eject(let group): eject(group)
+        case .rename(let volume, let endpoint): rename(volume, endpoint: endpoint)
         case .quit: NSApp.terminate(nil)
         case .permit, .protectEvents: break
         }
@@ -926,7 +1102,7 @@ import ServiceManagement
         #if DISKBRIDGE_DRAG
         if serviceController?.working == true { return .terminateCancel }
         #endif
-        if ejecting != nil { return .terminateCancel }
+        if ejecting != nil || renaming != nil { return .terminateCancel }
         popup?.close()
         if workers.isEmpty { return .terminateNow }
         quitting = true

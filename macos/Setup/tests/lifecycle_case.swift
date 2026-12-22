@@ -14,6 +14,9 @@ private struct Host: Sendable {
     var inspections = 0
     var requests = [SetupOperation]()
     var failNext: SetupIssue?
+    var occupied = false
+    var root: URL?
+    var leftover = false
     var gate: DispatchSemaphore?
     var devices = [TrayVolume]()
 }
@@ -35,17 +38,26 @@ struct SetupInstaller: Sendable {
         return host.withLock { $0.state }
     }
     func operational() throws -> Bool { host.withLock { $0.online } }
-    func perform(_ operation: SetupOperation, prompt: String) throws {
+    func inspectSystem() throws -> InstallPlan.State { host.withLock { $0.leftover ? .conflict : $0.state } }
+    func requireIdle() throws {
+        if host.withLock({ $0.occupied }) { throw SetupIssue.inUse }
+    }
+    func removalPaths(installed: Bool) throws -> RemovalPaths {
+        guard let root = host.withLock({ $0.root }) else { throw SetupIssue.conflict }
+        return try RemovalPaths(root: root, home: root.appendingPathComponent("home"), installed: installed)
+    }
+    func perform(_ operation: SetupOperation, prompt: String, removing: InstallPlan.State? = nil) throws {
         precondition(!prompt.isEmpty)
         try host.withLock { value in
-            precondition(value.state.allows(operation) && value.destination && operation != .remove)
+            precondition(value.state.allows(operation) && (value.destination || operation.removesFiles))
+            if let removing { precondition(removing == value.state && operation.removesFiles) }
             value.requests.append(operation)
             if let error = value.failNext {
                 value.failNext = nil
                 throw error
             }
-            value.state = .current
-            value.online = true
+            value.state = operation.removesFiles ? .fresh : .current
+            value.online = !operation.removesFiles
         }
     }
 }
@@ -199,6 +211,14 @@ struct SetupInstaller: Sendable {
         try await wait("Mismatched service accepted") { setup.testPanel?.page == .ready(.conflict) }
         dismiss()
         precondition(quiet() && !prefs.bool(forKey: AccessScope.current.key))
+        host.withLock { $0 = Host(state: .orphan) }
+        tray.testManage()
+        try await wait("Missing explicit cleanup action") { setup.testPanel?.page == .ready(.orphan) }
+        precondition(calls().isEmpty)
+        primary()
+        try await wait("Cleanup didn't return to setup") { setup.testPanel?.page == .ready(.fresh) }
+        precondition(calls() == [.clean] && !prefs.bool(forKey: AccessScope.current.approvedKey))
+        dismiss()
         host.withLock { $0 = Host() }
         tray.testManage()
         try await wait("Explicit service setup should work without a drive") { setup.testPanel?.page == .ready(.fresh) }
@@ -277,5 +297,99 @@ struct SetupInstaller: Sendable {
         precondition(inspectCount() == 1 && calls().isEmpty)
         active.applicationWillTerminate(.init(name: NSApplication.willTerminateNotification))
         print("PASS idle Finder launch, eight coalesced mount events, existing permission, one preflight and no setup UI")
+
+        let fm = FileManager.default
+        let root = fm.temporaryDirectory.resolvingSymlinksInPath().appendingPathComponent(UUID().uuidString)
+        defer { try? fm.removeItem(at: root) }
+        let copy = root.appendingPathComponent(InstallPlan.menu)
+        try fm.createDirectory(at: copy, withIntermediateDirectories: true)
+        let account = "DiskBridge.cleanup." + UUID().uuidString
+        let user = UserDefaults(suiteName: account)!
+        defer { user.removePersistentDomain(forName: account) }
+        user.set(true, forKey: "remember")
+        var unregisters = 0
+        let restricted = RemovalAccount(defaults: user, domain: account, sidebar: FinderSidebar(preferences: user),
+                                        unregister: { unregisters += 1; return true }, trash: { item in
+            precondition(item.path == copy.path)
+            try FileManager.default.moveItem(at: item, to: root.appendingPathComponent("trash"))
+        })
+        let remove = FirstRun()
+        let uninstallTray = Tray(item: item, preferences: prefs, startup: startup, readVolumes: { [] },
+                                 loginLaunch: { true }, ejectDisk: { _ in fatalError("Never force eject") })
+        host.withLock { $0 = Host(state: .current, online: true, root: root) }
+        remove.injectedTray = uninstallTray
+        remove.testAccount = restricted
+        app.delegate = remove
+        remove.applicationDidFinishLaunching(begin)
+        func clickRemove() {
+            let panel = uninstallTray.testSettings()
+            press(button(panel) { $0.identifier?.rawValue == "uninstall" })
+        }
+        func confirm(_ flow: FirstRun) {
+            press(button(flow.testPanel!.window) { $0.identifier?.rawValue == "confirm-uninstall" })
+        }
+        clickRemove()
+        try await wait("Missing uninstall review") { remove.testPanel?.page == .review(rescue: false) }
+        press(button(remove.testPanel!.window) { $0.keyEquivalent == "\u{1b}" })
+        precondition(calls().isEmpty && user.bool(forKey: "remember") && unregisters == 0)
+        precondition(uninstallTray.testSettingsShows == 2 && !uninstallTray.testManaging)
+        clickRemove()
+        try await wait("Missing second review") { remove.testPanel?.page == .review(rescue: false) }
+        host.withLock { $0.occupied = true }
+        confirm(remove)
+        try await wait("Newly occupied volume ignored") { remove.testPanel?.page == .issue(.inUse) }
+        precondition(calls().isEmpty && user.bool(forKey: "remember"))
+        host.withLock { $0.occupied = false; $0.failNext = .cancelled }
+        press(button(remove.testPanel!.window) { $0.keyEquivalent == "\r" })
+        try await wait("Retry should return to review") { remove.testPanel?.page == .review(rescue: false) }
+        confirm(remove)
+        try await wait("Cancellation ignored") { remove.testPanel?.page == .issue(.cancelled) }
+        precondition(calls() == [.remove] && unregisters == 0 && user.bool(forKey: "remember"))
+        press(button(remove.testPanel!.window) { $0.keyEquivalent == "\r" })
+        try await wait("Confirmation required after cancellation") { remove.testPanel?.page == .review(rescue: false) }
+        confirm(remove)
+        precondition(remove.working && uninstallTray.applicationShouldTerminate(app) == .terminateCancel)
+        try await wait("Uninstall did not finish") { remove.testPanel?.page == .uninstalled([]) }
+        precondition(calls() == [.remove, .remove] && !user.bool(forKey: "remember") && unregisters == 1)
+        precondition(!fm.fileExists(atPath: copy.path))
+        uninstallTray.applicationWillTerminate(.init(name: NSApplication.willTerminateNotification))
+        print("PASS actual settings entry, cancellation, in-use recheck, admin refusal, confirmed uninstall")
+
+        for state: InstallPlan.State in [.current, .orphan, .fresh, .conflict] {
+            user.set(true, forKey: "remember")
+            host.withLock { $0 = Host(state: state, destination: false, root: root) }
+            let rescue = FirstRun()
+            rescue.testAccount = restricted
+            rescue.applicationDidFinishLaunching(begin)
+            try await wait("DMG rescue link missing") { rescue.testPanel?.page == .copy }
+            press(button(rescue.testPanel!.window) { $0.title == rescue.testPanel!.language(.rescueButton) })
+            if state == .conflict {
+                try await wait("Conflict must stop cleanup") { rescue.testPanel?.page == .issue(.conflict) }
+                precondition(calls().isEmpty && user.bool(forKey: "remember"))
+                continue
+            }
+            try await wait("No rescue confirmation") { rescue.testPanel?.page == .review(rescue: true) }
+            precondition(calls().isEmpty && user.bool(forKey: "remember"))
+            confirm(rescue)
+            try await wait("DMG rescue failed") { rescue.testPanel?.page == .uninstalled([]) }
+            precondition(calls() == (state == .current ? [.remove] : state == .orphan ? [.clean] : []))
+            precondition(!user.bool(forKey: "remember") && !fm.fileExists(atPath: copy.path))
+        }
+        precondition(unregisters == 4)
+        host.withLock { $0 = Host(state: .fresh, destination: false, root: root, leftover: true) }
+        let partial = FirstRun()
+        partial.testAccount = RemovalAccount(defaults: user, domain: account, sidebar: FinderSidebar(preferences: user),
+                                             unregister: { false }, trash: { _ in fatalError("No app here") })
+        partial.applicationDidFinishLaunching(begin)
+        try await wait("Missing DMG start page") { partial.testPanel?.page == .copy }
+        press(button(partial.testPanel!.window) { $0.title == partial.testPanel!.language(.rescueButton) })
+        try await wait("Missing cleanup review") { partial.testPanel?.page == .review(rescue: true) }
+        confirm(partial)
+        try await wait("Failed cleanup reported as success") {
+            partial.testPanel?.page == .uninstalled([.login, .service])
+        }
+        precondition(calls().isEmpty)
+        print("PASS retained login item and service after cleanup reported separately")
+        print("PASS DMG rescue with current service, orphan, no service and conflict without installation")
     }
 }

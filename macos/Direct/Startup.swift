@@ -62,7 +62,7 @@ extension SMAppService: LoginRegistration {}
         readStatus(afterRequest: requested)
     }
 
-    /// Called only by the receipt-checked removal package as the console user.
+    /// Run in the current user session, never in the privileged installer.
     static func unregisterForRemoval(_ service: any LoginRegistration = SMAppService.mainApp) -> Bool {
         if service.status == .enabled || service.status == .requiresApproval {
             do { try service.unregister() }

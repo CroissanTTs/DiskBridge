@@ -671,6 +671,15 @@ bool Ledger::review(const std::string& root,Media& raw){
     return proof.adoptDirty || exists(log.dir.fd,"pending");
 }
 Recovery Ledger::recover(){return examine(*state,true);}
+// A verified writer retired its session. An idle writer may still have
+// an empty one. Keep the exclusive lease and never replay in this transition.
+void Ledger::beginClean(){
+    auto& s=*state;
+    check(s.loaded && !s.prepared && !s.sequence && !s.adopt,EBUSY,"unfinished journal");
+    if(s.dir.fd<0)s.openSession();
+    s.bound();
+    check(!hasHistory(),EBUSY,"unexpected recovery data");
+}
 Recovery Ledger::examine(Impl& s,bool apply){
     check(!s.loaded,EBUSY,"journal already opened");
     s.bound();

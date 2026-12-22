@@ -25,7 +25,9 @@ def main():
             disk = root / file
             before = disk.stat().st_mtime_ns
             names = set(run(tools / "ntfsls", "-a", disk).decode().splitlines()) - {".", ".."}
-            assert names == {"existing.bin", "工程"}, names
+            assert names == {"existing.bin", "工程", "System Volume Information", "$RECYCLE.BIN",
+                             "RECYCLER", "._RECYCLER", "RECYCLED", "Personal"}, names
+            assert run(tools / "ntfscat", disk, "/._RECYCLER") == bytes((1, 2, 3))
             target = "/工程/文档"
             entries = set(run(tools / "ntfsls", "-a", "-p", target, disk).decode().splitlines())
             assert entries - {".", ".."} == {"report.docx"}

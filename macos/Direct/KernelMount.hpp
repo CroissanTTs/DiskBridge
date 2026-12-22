@@ -144,10 +144,11 @@ public:
             insist(false,EIO,"local mount");
         }
     }
-    bool unmount(const char** refusal=nullptr)const {
+    bool unmount(const char** refusal=nullptr,bool mustInitiate=false)const {
         if(refusal)*refusal="unknown";
         auto s=status();
-        if(s==Mounted::absent)return true;
+        if(s==Mounted::absent)return !mustInitiate;
+        if(mustInitiate && s!=Mounted::active)return false;
         if(s!=Mounted::active && s!=Mounted::unsafe){
             if(refusal && s==Mounted::foreign)*refusal="changed";
             return false;
@@ -159,14 +160,14 @@ public:
             auto after=status();
             if(refusal && after==s && code==EBUSY)*refusal="in-use";
             if(refusal && after==Mounted::foreign)*refusal="changed";
-            return after==Mounted::absent;
+            return !mustInitiate && after==Mounted::absent;
         }
         // The helper can fail for a different reason from the syscall.
         // Keep the final cause unknown unless the mount itself changed.
-        mountCommand({"/sbin/umount",point});
+        bool accepted=mountCommand({"/sbin/umount",point});
         auto after=status();
         if(refusal && after==Mounted::foreign)*refusal="changed";
-        return after==Mounted::absent;
+        return (!mustInitiate || accepted) && after==Mounted::absent;
     }
     void finish(const std::function<void()>& progress={}){
         insist(status()==Mounted::absent,EBUSY,"volume in use");

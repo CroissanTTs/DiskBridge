@@ -1,2 +1,2 @@
 "NSRemovableVolumesUsageDescription" = "识别外接 NTFS 数据卷，在通过安全检查后读写。";
-"NSNetworkVolumesUsageDescription" = "核对并安全卸载访达中的本机卷。Disk Bridge 仅使用本机通信，不连接远程服务器。";
+"NSNetworkVolumesUsageDescription" = "核对本机 NTFS 卷，在访达边栏显示并安全卸载。Disk Bridge 仅使用本机通信，不连接远程服务器。";

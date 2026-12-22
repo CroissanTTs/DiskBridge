@@ -7,6 +7,7 @@ enum MenuAction:Sendable,Equatable {
     case tools,settings,refresh,quit
     #if DISKBRIDGE_DIRECT
     case automatic,privacy,background
+    case rename(TrayVolume, UInt64)
     #endif
 }
 

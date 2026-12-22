@@ -6,7 +6,7 @@ private final class SettingsSurface: NSView {
     override func draw(_ dirtyRect: NSRect) {
         NSColor.windowBackgroundColor.setFill()
         bounds.fill()
-        let card = NSBezierPath(roundedRect: NSRect(x: 20, y: 102, width: bounds.width - 40, height: 272),
+        let card = NSBezierPath(roundedRect: NSRect(x: 20, y: 102, width: bounds.width - 40, height: 340),
                                 xRadius: 14, yRadius: 14)
         let dark = effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
         NSColor.white.withAlphaComponent(dark ? 0.07 : 0.74).setFill()
@@ -14,7 +14,7 @@ private final class SettingsSurface: NSView {
         NSColor.labelColor.withAlphaComponent(0.07).setStroke()
         card.stroke()
         NSColor.separatorColor.setFill()
-        for y in [170, 238, 306] {
+        for y in [170, 238, 306, 374] {
             NSRect(x: 66, y: CGFloat(y), width: bounds.width - 101, height: 0.5).fill()
         }
     }
@@ -23,18 +23,29 @@ private final class SettingsSurface: NSView {
 /// Created only on demand. Closing it never turns off automatic writes.
 @MainActor final class SettingsPanel: NSObject, NSWindowDelegate {
     enum Action: Equatable {
-        case login(Bool), visibility(Bool), automatic(Bool)
+        case login(Bool), visibility(Bool), automatic(Bool), sidebar(Bool)
         case system, devices, finder, help
+        #if DISKBRIDGE_DRAG
+        case uninstall
+        #endif
     }
 
     let window: NSWindow
     var onAction: ((Action) -> Void)?
     var onFocus: (() -> Void)?
     var onClose: (() -> Void)?
-    private let surface = SettingsSurface(frame: NSRect(x: 0, y: 0, width: 478, height: 492))
+    #if DISKBRIDGE_DRAG
+    private static let baseHeight: CGFloat = 596
+    private let uninstall = NSButton()
+    #else
+    private static let baseHeight: CGFloat = 560
+    #endif
+    private let surface = SettingsSurface(frame: NSRect(x: 0, y: 0, width: 478, height: SettingsPanel.baseHeight))
     private let loginSwitch = NSSwitch()
     private let iconSwitch = NSSwitch()
     private let writeSwitch = NSSwitch()
+    private let sidebarSwitch = NSSwitch()
+    private let sidebarHint = NSTextField(labelWithString: "")
     private let loginHint = NSTextField(labelWithString: "")
     private let iconHint = NSTextField(labelWithString: "")
     private let writeHint = NSTextField(labelWithString: "")
@@ -45,10 +56,10 @@ private final class SettingsSurface: NSView {
     private let versionLabel = NSTextField(labelWithString: "")
     private let help = NSButton()
     private let loginItems = NSButton()
-    private let titles = (0..<4).map { _ in NSTextField(labelWithString: "") }
+    private let titles = (0..<5).map { _ in NSTextField(labelWithString: "") }
     private let languageHint = NSTextField(labelWithString: "")
     let languages = LanguagePicker()
-    private let warningIcon = NSImageView(frame: .init(x: 24, y: 389, width: 18, height: 18))
+    private let warningIcon = NSImageView(frame: .init(x: 24, y: 457, width: 18, height: 18))
     private let finderButton = NSButton()
     let devicesButton = NSButton()
 
@@ -83,10 +94,11 @@ private final class SettingsSurface: NSView {
         row(0, symbol: "power", hint: loginHint, toggle: loginSwitch, id: "login")
         row(1, symbol: "menubar.rectangle", hint: iconHint, toggle: iconSwitch, id: "icon")
         row(2, symbol: "externaldrive", hint: writeHint, toggle: writeSwitch, id: "automatic")
-        row(3, symbol: "globe", hint: languageHint)
-        languages.frame = NSRect(x: 288, y: 325, width: 156, height: 30)
+        row(3, symbol: "sidebar.left", hint: sidebarHint, toggle: sidebarSwitch, id: "sidebar")
+        row(4, symbol: "globe", hint: languageHint)
+        languages.frame = NSRect(x: 288, y: 393, width: 156, height: 30)
         surface.addSubview(languages)
-        label(status, .init(x: 24, y: 389, width: 430, height: 38), font: .systemFont(ofSize: 12))
+        label(status, .init(x: 24, y: 457, width: 430, height: 38), font: .systemFont(ofSize: 12))
         status.maximumNumberOfLines = 0
         status.lineBreakMode = .byWordWrapping
         warningIcon.contentTintColor = .systemOrange
@@ -98,7 +110,7 @@ private final class SettingsSurface: NSView {
         loginItems.contentTintColor = .linkColor
         loginItems.alignment = .left
         loginItems.font = .systemFont(ofSize: 12)
-        loginItems.frame = NSRect(x: 24, y: 441, width: 160, height: 29)
+        loginItems.frame = NSRect(x: 24, y: 509, width: 160, height: 29)
         surface.addSubview(loginItems)
 
         button(finderButton, x: 197, action: #selector(openFinder))
@@ -106,6 +118,18 @@ private final class SettingsSurface: NSView {
         devicesButton.image = NSImage(systemSymbolName: "chevron.down", accessibilityDescription: nil)?
             .withSymbolConfiguration(.init(pointSize: 10, weight: .medium))
         devicesButton.imagePosition = .imageTrailing
+        #if DISKBRIDGE_DRAG
+        uninstall.identifier = .init("uninstall")
+        uninstall.target = self
+        uninstall.action = #selector(reviewRemoval)
+        uninstall.isBordered = false
+        uninstall.image = NSImage(systemSymbolName: "trash", accessibilityDescription: nil)?
+            .withSymbolConfiguration(.init(pointSize: 12, weight: .regular))
+        uninstall.imagePosition = .imageLeading
+        uninstall.contentTintColor = .secondaryLabelColor
+        uninstall.font = .systemFont(ofSize: 12)
+        surface.addSubview(uninstall)
+        #endif
         setLanguage(language)
         window.center()
     }
@@ -117,13 +141,20 @@ private final class SettingsSurface: NSView {
         versionLabel.stringValue = language(.settingsLabel) + "   ·   " + version
         help.toolTip = language(.helpTip)
         help.setAccessibilityLabel(language(.helpLabel))
-        let names: [Phrase] = [.launch, .showIcon, .automatic, .interfaceLanguage]
+        let names: [Phrase] = [.launch, .showIcon, .automatic, .showSidebar, .interfaceLanguage]
         for (field, name) in zip(titles, names) { field.stringValue = language(name) }
-        for (toggle, field) in zip([loginSwitch, iconSwitch, writeSwitch], titles) {
+        for (toggle, field) in zip([loginSwitch, iconSwitch, writeSwitch, sidebarSwitch], titles) {
             toggle.setAccessibilityLabel(field.stringValue)
         }
         languageHint.stringValue = language(.languageHint)
+        sidebarHint.stringValue = language(.sidebarHint)
+        sidebarSwitch.toolTip = language(.guideSidebar)
         loginItems.title = language(.systemLogin)
+        #if DISKBRIDGE_DRAG
+        uninstall.title = language(.uninstallApp)
+        uninstall.sizeToFit()
+        uninstall.setFrameOrigin(.init(x: 24, y: surface.bounds.height - 40))
+        #endif
         finderButton.title = language(.openFinder)
         devicesButton.title = language(.driveMenu)
         devicesButton.setAccessibilityLabel(language(.driveLabel))
@@ -144,7 +175,7 @@ private final class SettingsSurface: NSView {
 
     private func button(_ button: NSButton, x: CGFloat, action: Selector) {
         button.bezelStyle = .rounded
-        button.frame = .init(x: x, y: 438, width: 126, height: 34)
+        button.frame = .init(x: x, y: 506, width: 126, height: 34)
         button.target = self
         button.action = action
         surface.addSubview(button)
@@ -178,7 +209,7 @@ private final class SettingsSurface: NSView {
         warning = phrase
         let message = language(phrase)
         warningIcon.isHidden = false
-        status.frame = .init(x: 49, y: 389, width: 405, height: 38)
+        status.frame = .init(x: 49, y: 457, width: 405, height: 38)
         status.font = .systemFont(ofSize: 12, weight: .medium)
         status.textColor = .labelColor
         setMessage(message)
@@ -194,21 +225,25 @@ private final class SettingsSurface: NSView {
         let required = ceil(status.cell?.cellSize(forBounds: box).height ?? 0) + 2
         let extra = max(0, required - 38)
         status.setFrameSize(.init(width: width, height: 38 + extra))
-        let height = 492 + extra
+        let height = Self.baseHeight + extra
         guard window.frame.height != height else { return }
         let old = window.frame
         window.setFrame(.init(x: old.minX, y: old.maxY - height, width: old.width, height: height),
                         display: window.isVisible)
         for button in [finderButton, devicesButton, loginItems] {
-            button.setFrameOrigin(.init(x: button.frame.minX, y: (button === loginItems ? 441 : 438) + extra))
+            button.setFrameOrigin(.init(x: button.frame.minX, y: (button === loginItems ? 509 : 506) + extra))
         }
+        #if DISKBRIDGE_DRAG
+        uninstall.setFrameOrigin(.init(x: 24, y: height - 40))
+        #endif
     }
 
-    func update(login: Bool, system: Startup.SystemState, visible: Bool, automatic: Bool,
+    func update(login: Bool, system: Startup.SystemState, visible: Bool, automatic: Bool, sidebar: Bool = true,
                 authorized: Bool, busy: Bool, message: String) {
         loginSwitch.state = login ? .on : .off
         iconSwitch.state = visible ? .on : .off
         writeSwitch.state = automatic ? .on : .off
+        sidebarSwitch.state = sidebar ? .on : .off
         switch system {
         case .available:
             loginHint.stringValue = login ? language(.launchEnabled) : language(.launchDisabled)
@@ -226,12 +261,16 @@ private final class SettingsSurface: NSView {
         #if DISKBRIDGE_DIRECT_TRIAL
         if authorized && automatic { writeHint.stringValue = language(.trialHint) }
         #endif
-        for (toggle, hint) in [(loginSwitch, loginHint), (iconSwitch, iconHint), (writeSwitch, writeHint)] {
+        for (toggle, hint) in [(loginSwitch, loginHint), (iconSwitch, iconHint), (writeSwitch, writeHint),
+                               (sidebarSwitch, sidebarHint)] {
             toggle.setAccessibilityHelp(hint.stringValue)
         }
         writeSwitch.isEnabled = !busy
         finderButton.isEnabled = !busy
         devicesButton.isEnabled = !busy
+        #if DISKBRIDGE_DRAG
+        uninstall.isEnabled = !busy
+        #endif
         guard warningIcon.isHidden else { return }
         setMessage(message)
         status.textColor = busy ? .labelColor : .secondaryLabelColor
@@ -242,9 +281,13 @@ private final class SettingsSurface: NSView {
         if sender === loginSwitch { onAction?(.login(enabled)) }
         else if sender === iconSwitch { onAction?(.visibility(enabled)) }
         else if sender === writeSwitch { onAction?(.automatic(enabled)) }
+        else if sender === sidebarSwitch { onAction?(.sidebar(enabled)) }
     }
 
     @objc private func openSystem() { onAction?(.system) }
+    #if DISKBRIDGE_DRAG
+    @objc private func reviewRemoval() { onAction?(.uninstall) }
+    #endif
     @objc private func showHelp() { onAction?(.help) }
     @objc private func showDrives() { onAction?(.devices) }
     @objc private func openFinder() { onAction?(.finder) }
@@ -260,7 +303,7 @@ private final class SettingsSurface: NSView {
         guard window.attachedSheet == nil else { return }
         let dialog = NSAlert()
         dialog.messageText = language(.guideTitle)
-        dialog.informativeText = [scope, .guidePrivacy, .guideEject].map(language.callAsFunction).joined(separator: "\n\n")
+        dialog.informativeText = [scope, .guidePrivacy, .guideSidebar, .guideEject].map(language.callAsFunction).joined(separator: "\n\n")
         dialog.addButton(withTitle: language(.ok))
         dialog.beginSheetModal(for: window)
     }

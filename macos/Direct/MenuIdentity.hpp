@@ -10,6 +10,48 @@ namespace direct {
 // evidence that the console user approved this build. Only a root-owned
 // record and the actual *live* parent can authorize a service worker.
 inline constexpr char menuSeal[]="/Library/PrivilegedHelperTools/app.diskbridge.direct.menu.cdhash";
+
+// The running code is authenticated separately. These identities detect a
+// trash, replacement or uninstall *after* approval. Never switch a mounted
+// volume over to a replacement build or force-close a busy filesystem.
+class InstalledCopy {
+    struct Entry { const char* path; dev_t dev{}; ino_t ino{}; };
+    std::array<Entry,3> files;
+    bool valid=false;
+public:
+    InstalledCopy(const char* menu=menuBinary,const char* worker=workerBinary,const char* record=menuSeal)
+        :files{{{menu},{worker},{record}}} {
+        for(size_t i=0;i<files.size();++i){
+            auto& entry=files[i];
+            struct stat st{};
+            if(!localFile(entry.path,st,i!=2))return;
+            entry.dev=st.st_dev;
+            entry.ino=st.st_ino;
+        }
+        valid=true;
+    }
+    bool present() const {
+        if(!valid)return false;
+        for(size_t i=0;i<files.size();++i){
+            const auto& entry=files[i];
+            struct stat st{};
+            if(!localFile(entry.path,st,i!=2) || st.st_dev!=entry.dev || st.st_ino!=entry.ino)return false;
+        }
+        return true;
+    }
+};
+
+// All transitions run on the service's main queue. A timer from a previous
+// idle period must not interrupt an incoming request or an active lease.
+class ServiceActivity {
+    size_t count=0;
+    uint64_t generation=0;
+public:
+    void open(){++count;++generation;}
+    void close(){if(count){--count;++generation;}}
+    uint64_t ticket() const{return generation;}
+    bool idle(uint64_t since) const{return count==0 && since==generation;}
+};
 inline std::string approvedHash(const char *path,uid_t owner) {
     int fd=open(path,O_RDONLY|O_CLOEXEC|O_NOFOLLOW|O_NONBLOCK);
     if(fd<0)return {};
@@ -52,11 +94,20 @@ inline bool verifiedCode(pid_t pid,const std::string& hash) {
 }
 
 inline bool approvedMenu(pid_t parent) {
-    std::array<char,PROC_PIDPATHINFO_MAXSIZE> path{};
-    if(parent<=1 || parent!=getppid() || proc_pidpath(parent,path.data(),int(path.size()))<=0 ||
-       std::string_view(path.data())!=menuBinary)return false;
+    if(parent!=getppid() || !installed(parent,menuBinary))return false;
     // A child is reparented to launchd if the original menu exited.
     auto hash=approvedHash(menuSeal,0);
     return verifiedCode(parent,hash) && getppid()==parent;
+}
+
+// XPC already requires the exact worker CDHash. Recheck the running parent's
+// approval independently before a new descriptor crosses the privilege boundary.
+inline bool approvedWorker(pid_t worker,uid_t user) {
+    proc_bsdinfo info{};
+    if(!installed(worker,workerBinary) ||
+       proc_pidinfo(worker,PROC_PIDTBSDINFO,0,&info,sizeof(info))!=sizeof(info) ||
+       info.pbi_uid!=user || info.pbi_ruid!=user || info.pbi_ppid<=1)return false;
+    const auto parent=pid_t(info.pbi_ppid);
+    return installed(parent,menuBinary) && verifiedCode(parent,approvedHash(menuSeal,0));
 }
 }

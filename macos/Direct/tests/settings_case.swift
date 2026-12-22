@@ -20,18 +20,24 @@ import AppKit
             for c in v.subviews { walk(c) }
         }
         walk(canvas)
+        #if DISKBRIDGE_DRAG
+        let removal = buttons.first { $0.identifier?.rawValue == "uninstall" }
+        precondition(removal?.title == language(.uninstallApp) && removal!.frame.minY > panel.devicesButton.frame.maxY)
+        #else
+        precondition(!buttons.contains { $0.identifier?.rawValue == "uninstall" })
+        #endif
         guard let languages = buttons.compactMap({ $0 as? NSPopUpButton }).first,
               languages.numberOfItems == 4,
               languages.itemTitles.suffix(3) == ["简体中文", "繁體中文", "English"] else {
             print("FAIL settings must offer system default, Simplified Chinese, Traditional Chinese and English")
             exit(1)
         }
-        guard toggles.count == 3 else {
-            print("FAIL settings must expose independent login, visibility and write controls")
+        guard toggles.count == 4 else {
+            print("FAIL settings must expose independent login, visibility, write and sidebar controls")
             exit(1)
         }
         let ids = toggles.map { $0.identifier?.rawValue }
-        precondition(ids == ["login", "icon", "automatic"])
+        precondition(ids == ["login", "icon", "automatic", "sidebar"])
         guard buttons.contains(where: { $0.bezelStyle == .helpButton && $0.isEnabled }) else {
             print("FAIL settings lost the volume permissions and safe eject help")
             exit(1)
@@ -45,6 +51,7 @@ import AppKit
                     mode == "missing" ? .unavailable : .available
                 let busy = mode == "verify"
                 let access = mode != "permission"
+                let showSidebar = mode != "disabled" && mode != "approval"
                 let login = mode != "disabled" && approval == .available, visible = mode != "hidden"
                 let message = language(busy ? .verified(64) : .volumeCount(2))
                 var actions = [SettingsPanel.Action]()
@@ -67,11 +74,11 @@ import AppKit
                 precondition(selections == AppLanguage.allCases)
                 panel.setLanguage(language)
                 panel.onAction = { actions.append($0) }
-                panel.update(login: login, system: approval, visible: visible, automatic: access,
+                panel.update(login: login, system: approval, visible: visible, automatic: access, sidebar: showSidebar,
                              authorized: access, busy: busy, message: message)
                 canvas.layoutSubtreeIfNeeded()
                 precondition(actions.isEmpty)
-                precondition(toggles.map { $0.state == .on } == [login, visible, access])
+                precondition(toggles.map { $0.state == .on } == [login, visible, access, showSidebar])
                 precondition(toggles[2].isEnabled == !busy)
                 precondition(labels.contains { $0.stringValue == message })
                 if !visible { precondition(labels.contains { $0.stringValue.contains("Spotlight") }) }
@@ -110,10 +117,14 @@ import AppKit
                 precondition(actions.contains(.visibility(!visible)))
                 precondition(actions.contains(.login(!login)))
                 precondition(actions.contains(.automatic(!access)) == !busy)
+                precondition(actions.contains(.sidebar(!showSidebar)))
                 precondition(actions.contains(.help))
                 precondition(actions.contains(.system))
                 precondition(actions.contains(.devices) == !busy)
                 precondition(actions.contains(.finder) == !busy)
+                #if DISKBRIDGE_DRAG
+                precondition(actions.contains(.uninstall) == !busy)
+                #endif
             }
             let longNotice = [Phrase.lostConnection, .networkAccess].map(language.callAsFunction).joined(separator: "\n")
             panel.update(login: true, system: .available, visible: false, automatic: true,
@@ -133,7 +144,11 @@ import AppKit
                 to: out.appendingPathComponent("settings-notice-\(tone).png"))
             panel.update(login: true, system: .available, visible: false, automatic: true,
                          authorized: true, busy: false, message: language(.empty))
-            precondition(canvas.frame.height == 492)
+            #if DISKBRIDGE_DRAG
+            precondition(canvas.frame.height == 596 && removal!.frame.minY > panel.devicesButton.frame.maxY)
+            #else
+            precondition(canvas.frame.height == 560)
+            #endif
             let alert = SettingsPanel(icon: icon, version: version, language: language)
             alert.window.appearance = style
             let issue = Phrase.writeUnverified.naming("Data")

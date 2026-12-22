@@ -56,6 +56,46 @@ void Writer::changeFlag(bool dirty) {
     sync();
     view.flags^=1u;
 }
+// Separate transaction after the file-serving writer verified its data.
+// Try serialization before marking the volume dirty, including when the
+// original has no $VOLUME_NAME attribute. Re-read the record after start()
+// so the dirty bit and the latest update sequence are preserved.
+void Writer::renameVolume(std::u16string_view expected,std::u16string_view desired) {
+    check(!live && !closed && !view.dirty() && !pending(),EBUSY,"clean volume required");
+    checkLabel(desired);
+    check(expected==view.label,ESTALE,"volume label changed");
+    if(expected==desired)return;
+    std::u16string next(desired);
+    auto changed=[&]{
+        auto item=view.slot(3);
+        check(item.live() && !item.base() && !item.directory() && !item.find(attrList),
+              ENOTSUP,"unsupported volume record");
+        auto& info=item.need(volumeInfo);
+        check(!info.external && !info.flags && read16(info.value,10)==view.flags,ESTALE,"volume flags changed");
+        auto* name=item.find(volumeLabel);
+        for(auto& a:item.attrs){
+            check((a.type!=volumeLabel || &a==name) && (a.type!=volumeInfo || &a==&info),
+                  ENOTSUP,"ambiguous volume record");
+        }
+        Bytes data(next.size()*2);
+        putName(data,0,next);
+        if(name){
+            check(!name->external && !name->flags && name->size()==expected.size()*2 &&
+                  readName(name->value,0,expected.size())==expected,ESTALE,"unexpected old label");
+            name->setValue(std::move(data));
+        }else{
+            check(expected.empty(),ESTALE,"missing label");
+            item.insert(newResident(volumeLabel,{},std::move(data)));
+        }
+        return item;
+    };
+    (void)changed().wire(view.g);
+    start();
+    edit([&]{auto item=changed();save(item);});
+    sync();
+    view.label.swap(next);
+    finish();
+}
 // Project builds and disk images can grow many files in lockstep. When a
 // new run would overflow an otherwise valid, single-record file, coalesce a
 // bounded group of adjacent virtual extents. Never rewrite a whole large file

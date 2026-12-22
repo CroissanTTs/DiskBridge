@@ -2,6 +2,9 @@
 // Minimal system service. No shell, filesystem engine, arbitrary file operations,
 // caller-provided paths, network listeners or persistent writable device handles.
 #include "Lease.hpp"
+#ifdef DISKBRIDGE_DRAG
+#include "MenuIdentity.hpp"
+#endif
 #include <cerrno>
 #include <cstdlib>
 #include <sysexits.h>
@@ -11,6 +14,16 @@
 #endif
 
 namespace direct {
+#ifdef DISKBRIDGE_DRAG
+static ServiceActivity activity;
+static void scheduleIdleExit() {
+    auto ticket=activity.ticket();
+    if(!activity.idle(ticket))return;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW,15*NSEC_PER_SEC),dispatch_get_main_queue(),^{
+        if(activity.idle(ticket))exit(EXIT_SUCCESS);
+    });
+}
+#endif
 static bool bootSector(int fd,uint64_t size){
     alignas(4096) std::array<uint8_t,4096> sector{};
     return size<=sector.size() && pread(fd,sector.data(),size,0)==ssize_t(size) &&
@@ -20,15 +33,29 @@ struct Lease {
     Session sequence;
     MountPoint point;
     bool closed=false;
+#ifdef DISKBRIDGE_DRAG
+    InstalledCopy installation;
+    Lease(){activity.open();}
+    ~Lease(){
+        dispatch_async(dispatch_get_main_queue(),^{activity.close();scheduleIdleExit();});
+    }
+#endif
     int handle(xpc_connection_t peer,xpc_object_t message,xpc_object_t reply) {
         if(closed)return EACCES;
         uid_t uid=xpc_connection_get_euid(peer);
-        if(uid==0 || !installed(xpc_connection_get_pid(peer),workerBinary) || !isConsole(uid))
-            return EACCES;
+        if(uid==0)return EACCES;
+        // Release can only remove the empty directory reserved by this
+        // exact pinned connection. Keep it available during app removal.
         if(sequence.handed && sequence.probe && releasing(message,*sequence.probe)){
             closed=true;
             return point.remove()?0:EBUSY;
         }
+        if(!isConsole(uid))return EACCES;
+#ifdef DISKBRIDGE_DRAG
+        if(!installation.present() || !approvedWorker(xpc_connection_get_pid(peer),uid))return EACCES;
+#else
+        if(!installed(xpc_connection_get_pid(peer),workerBinary))return EACCES;
+#endif
         const auto id=inspect(field(message,"bsd"));
         if(!id)return ENODEV;
         const auto a=decode(message,*id);
@@ -40,6 +67,9 @@ struct Lease {
         if(handle.fd<0)return errno;
         if(!descriptor(handle.fd,*id,*a) || !bootSector(handle.fd,id->sector))return EFTYPE;
         if(inspect(id->child)!=id || !available(mountOf(*id).use,*a) || !isConsole(uid))return ESTALE;
+#ifdef DISKBRIDGE_DRAG
+        if(!installation.present())return ESTALE;
+#endif
         if(*a==Access::write) {
             OwnedFD volumes(open("/Volumes",O_NOFOLLOW|O_DIRECTORY|O_CLOEXEC|O_RDONLY));
             struct stat st{};
@@ -86,5 +116,8 @@ int main(){
     if(!child || !direct::pin(child,direct::workerID,DB_WORKER_HASH))return EX_CONFIG;
     xpc_connection_set_event_handler(child,^(xpc_object_t o){direct::acceptConnection(o);});
     xpc_connection_activate(child);
+#ifdef DISKBRIDGE_DRAG
+    direct::scheduleIdleExit();
+#endif
     dispatch_main();
 }

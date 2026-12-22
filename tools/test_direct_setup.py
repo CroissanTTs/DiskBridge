@@ -7,7 +7,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-from direct import BUILD, LANGUAGES, VERSION, privacy_text, write_localized_info
+from direct import ARCH, BUILD, LANGUAGES, MIN_OS, VERSION, privacy_text, sidebar_sources, write_localized_info
 from macos import ROOT, WORK, make_icon, need
 
 MAC = ROOT / "macos"
@@ -50,6 +50,7 @@ def main():
         icon = temp / "DiskBridge.icns"
         make_icon(temp, icon)
         common = ["xcrun", "swiftc", "-swift-version", "6", "-warnings-as-errors",
+                  "-target", ARCH + "-apple-macosx" + MIN_OS,
                   "-parse-as-library", "-D", "DISKBRIDGE_DIRECT", "-D", "DISKBRIDGE_SETUP_TESTS"]
         test_bundle(temp, common)
         strings = [MAC / "Menu/Language.swift", DIRECT / "Strings.swift"]
@@ -71,22 +72,32 @@ def main():
             ("presence", [presence], []),
             ("settings", [*strings, picker, startup, settings], [f"{VERSION} ({BUILD})"]),
             ("tray", [*sources, picker, setup, DIRECT / "AccessPanel.swift", startup, presence, settings,
-                      DIRECT / "Tray.swift"], []),
+                      *sidebar_sources(temp), DIRECT / "RenamePanel.swift", DIRECT / "Tray.swift"], []),
+            ("sidebar", [DIRECT / "VolumeSidebar.swift"], []),
             ("setup", [*strings, setup], []),
             ("access_panel", [*strings, picker, setup, DIRECT / "AccessPanel.swift"], []),
             ("connection", sources, []),
+            ("rename", [*sources, DIRECT / "RenamePanel.swift"], []),
             ("eject", sources, []),
             ("panel", sources, []),
             ("render", sources, [f"{VERSION} ({BUILD})"]),
         ):
             exe = temp / test
             run(*common, *files, DIRECT / f"tests/{test}_case.swift", "-o", exe)
-            if test in ("settings", "access_panel", "render"):
+            if test == "settings":
+                dmg = temp / "dmg-settings"
+                run(*common, "-D", "DISKBRIDGE_DRAG", *files, DIRECT / "tests/settings_case.swift", "-o", dmg)
+                for language in LANGUAGES:
+                    preview = temp / language / "dmg-settings"
+                    preview.mkdir(parents=True)
+                    run(dmg, icon, preview, *args, language)
+                    need(len(list(preview.glob("*.png"))) == 18, "Missing localized DMG settings")
+            if test in ("settings", "access_panel", "render", "rename"):
                 for language in LANGUAGES:
                     output = temp / language / test
                     output.mkdir(parents=True)
                     run(exe, icon, output, *args, language)
-                    count = {"access_panel": 18, "settings": 18, "render": 24}[test]
+                    count = {"access_panel": 18, "settings": 18, "render": 24, "rename": 12}[test]
                     need(len(list(output.glob("*.png"))) == count, "Missing or duplicate localized render")
             else:
                 run(exe, *args)
@@ -106,6 +117,11 @@ def main():
                 run(exe, temp, "--eject")
                 run(exe, temp, "--mixed-eject")
                 run(exe, temp, "--failed-eject")
+                for flag in ("--rename", "--rename-offline", "--rename-stale", "--rename-failed"):
+                    rename = subprocess.run([exe, temp, flag], stdout=subprocess.PIPE, text=True, timeout=35)
+                    print(rename.stdout, end="", flush=True)
+                    rename.check_returncode()
+                    need("PASS rename menu" in rename.stdout, "Rename test exited early")
                 run(exe, "--native-eject")
                 run(exe, temp)
         objc = ["xcrun", "clang++", "-std=c++20", "-fblocks", "-fobjc-arc",

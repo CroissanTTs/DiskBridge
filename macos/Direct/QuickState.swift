@@ -20,7 +20,7 @@ struct QuickState: Equatable {
 
     static func allowed(_ action: MenuAction, failed: Bool) -> Bool {
         switch action {
-        case .open, .eject: return !failed
+        case .open, .eject, .rename: return !failed
         default: return true
         }
     }

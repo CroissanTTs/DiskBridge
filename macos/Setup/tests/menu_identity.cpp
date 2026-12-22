@@ -9,6 +9,9 @@ int main(int argc,char **argv){
     const std::string file=argv[1], expected=argv[2];
     const auto me=getpid();
     using namespace direct;
+    if(std::string_view(workerBinary)!="/Applications/Disk Bridge.app/Contents/Helpers/DiskBridgeVolume"){
+        std::cerr<<"worker must reside inside the main application\n";return 9;
+    }
     if(!validHash(expected) || !verifiedCode(me,expected))return 2;
     auto wrong=expected;
     wrong[0]=wrong[0]=='b'?'a':'b';

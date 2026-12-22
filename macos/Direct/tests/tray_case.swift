@@ -29,7 +29,9 @@ import UserNotifications
         let eject = CommandLine.arguments.last == "--eject"
         let multiple = CommandLine.arguments.last == "--mixed-eject"
         let late = CommandLine.arguments.last == "--failed-eject"
-        let active = eject || multiple || late || (CommandLine.arguments.count == 2 && !unverified && !native)
+        let renameMode = CommandLine.arguments.last ?? ""
+        let rename = ["--rename", "--rename-offline", "--rename-stale", "--rename-failed"].contains(renameMode)
+        let active = rename || eject || multiple || late || (CommandLine.arguments.count == 2 && !unverified && !native)
         if active || unverified {
             // A private copy of this test binary must be the only worker a
             // synthetic NTFS listing could start. Do not try an installed app.
@@ -40,6 +42,15 @@ import UserNotifications
             precondition(trySameFile(fixture, source))
         }
         let suite = "DiskBridge.test.tray." + UUID().uuidString
+        let mode = Bundle.main.bundleURL.appendingPathComponent("rename-fixture")
+        let renamed = Bundle.main.bundleURL.appendingPathComponent("rename-done")
+        if rename { try Data(renameMode.utf8).write(to: mode, options: .withoutOverwriting) }
+        defer {
+            if rename {
+                try? FileManager.default.removeItem(at: mode)
+                try? FileManager.default.removeItem(at: renamed)
+            }
+        }
         let prefs = UserDefaults(suiteName: suite)!
         defer { prefs.removePersistentDomain(forName: suite) }
         AppLanguage.simplified.save(in: prefs)
@@ -68,6 +79,7 @@ import UserNotifications
         let start = Startup(service: service, preferences: prefs)
         @MainActor final class Attempts {
             var count = 0
+            var live = 0
             var alerts = [UNNotificationRequest]()
             var removed = Set<String>()
         }
@@ -84,8 +96,10 @@ import UserNotifications
             if unverified && simulated == nil { return [] }
             if simulated == "slow" { _ = releaseInventory.wait(timeout: .now() + 18) }
             let ntfs = active || simulated == "NTFS" || simulated == "slow"
+            let restored = rename && FileManager.default.fileExists(atPath: renamed.path)
             var devices = [TrayVolume(child: .init(whole: "disk9900", device: "disk9900s1", apfs: !ntfs),
-                        connection: 123, media: 124, name: "Sample", mount: "/Volumes/Sample",
+                        connection: 123, media: 124, name: restored ? "资料备份 2026" : "Sample",
+                        mount: restored ? "/Volumes/资料备份 2026 1" : "/Volumes/Sample",
                         format: ntfs ? "NTFS" : "APFS", readOnly: ntfs, blocked: false, session: nil,
                         mountedBy: ntfs ? "ntfs" : "apfs")]
             if multiple {
@@ -97,7 +111,18 @@ import UserNotifications
         }, loginLaunch: { true }, diagnostics: log, confirmEject: { _, _ in
             attempts.count += 1
             return attempts.count > 1
+        }, confirmRename: { volume, old, language in
+            precondition(rename && old == "Source" && volume.media == 124 && volume.mount == "/Volumes/Fixture")
+            attempts.count += 1
+            if attempts.count == 1 { return nil }
+            return "资料备份 2026"
+        }, liveForRename: { path, stamp in
+            precondition(rename && path == "/Volumes/Fixture" && stamp == 942)
+            attempts.live += 1
+            // The mount disappears while the user confirms the second prompt.
+            return attempts.live != 3
         }, ejectDisk: { devices in
+            precondition(!rename)
             if multiple {
                 precondition(devices.count == 2 && devices.contains { $0.media == 124 && $0.mountedBy == "ntfs" && $0.readOnly })
                 throw posix(EBUSY)
@@ -205,6 +230,69 @@ import UserNotifications
             }
         }
         if active { try await eventually("the simulated volume never became writable", writable) }
+        if rename {
+            func request() {
+                let matches = menu.items.indices.filter { index in
+                    if case let .rename(v, stamp)? = menu.items[index].representedObject as? MenuAction {
+                        return v.media == 124 && stamp == 942
+                    }
+                    return false
+                }
+                precondition(matches.count == 1)
+                menu.performActionForItem(at: matches[0])
+            }
+            request()
+            precondition(writable() && attempts.count == 1)
+            request()
+            precondition(writable() && attempts.count == 2 && attempts.live == 3)
+            request()
+            precondition(tray.applicationShouldTerminate(NSApp) == .terminateCancel)
+            try await eventually("busy rename must leave the same mount available") {
+                writable() && menu.items.contains { $0.title == Phrase.labelBusy.simplified }
+            }
+            precondition(attempts.alerts.isEmpty && log.reports.isEmpty)
+            request()
+            let expected: Phrase = switch renameMode {
+            case "--rename-offline": .labelOffline
+            case "--rename-stale": .labelStale
+            case "--rename-failed": .labelUnverified
+            default: .labelSaved
+            }
+            try await eventually("missing rename result") {
+                menu.items.contains { $0.title == expected.simplified }
+            }
+            if renameMode == "--rename" {
+                try await eventually("renamed partition was not taken over again") {
+                    menu.items.contains { row in
+                        if case let .rename(v, stamp)? = row.representedObject as? MenuAction {
+                            return stamp == 943 && v.media == 124 && v.name == "资料备份 2026" &&
+                                v.mount == "/Volumes/资料备份 2026 1" && !v.readOnly
+                        }
+                        return false
+                    }
+                }
+                let pause = menu.items.firstIndex { ($0.representedObject as? MenuAction) == .automatic }!
+                menu.performActionForItem(at: pause)
+                try await eventually("worker did not restore read-only mount") {
+                    menu.items.contains { item in
+                        guard case let .open(v)? = item.representedObject as? MenuAction else { return false }
+                        return v.mountedBy == "ntfs" && v.readOnly
+                    }
+                }
+            } else {
+                try await Task.sleep(for: .milliseconds(900))
+                precondition(!writable() && !menu.items.contains { $0.title.contains("已安全推出") })
+            }
+            precondition(attempts.count == 4 && attempts.alerts.isEmpty && log.reports.isEmpty)
+            window.close()
+            precondition(tray.applicationShouldTerminate(NSApp) == .terminateNow)
+            print("PASS rename menu, cancel, replaced endpoint, busy file and \(renameMode)")
+            return
+        }
+        precondition(!menu.items.contains { row in
+            if case .rename? = row.representedObject as? MenuAction { return true }
+            return false
+        })
         try await eventually("no eject command after discovery") {
             menu.items.contains { row in
                 if case let .eject(group)? = row.representedObject as? MenuAction { return group.first?.name == "Sample" }
@@ -269,6 +357,15 @@ import UserNotifications
                     menu.items.contains { $0.title.contains("已安全推出") }
                 }
                 precondition(log.reports.isEmpty && attempts.alerts.count == 1 && !writable())
+                // The synthetic catalog still reports the same physical
+                // disk, mounted natively read-only after the worker exits.
+                try await eventually("a remounted disk still says it is safe to unplug") {
+                    let mounted = menu.items.contains { item in
+                        guard case let .open(v)? = item.representedObject as? MenuAction else { return false }
+                        return v.connection == 123 && v.media == 124 && v.mounted && v.readOnly && v.mountedBy == "ntfs"
+                    }
+                    return mounted && !menu.items.contains { $0.title.contains("已安全推出") }
+                }
             }
             NSApp.windows.first { $0.title == "Disk Bridge 设置" && $0.isVisible }?.close()
             precondition(tray.applicationShouldTerminate(NSApp) == .terminateNow)
@@ -378,15 +475,47 @@ import UserNotifications
         guard Array(args.dropFirst()) == ["disk9900s1", "124", "123"] else { exit(1) }
         let marker = URL(fileURLWithPath: args[0]).deletingLastPathComponent()
             .deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("simulate-failure")
-        // Omitting the endpoint prevents even a filesystem access probe.
         let output = FileHandle.standardOutput
-        try output.write(contentsOf: Data("checking\t\nacquiring\t\nready\t/Volumes/Fixture\n".utf8))
+        let dir = marker.deletingLastPathComponent()
+        let mode = try? String(contentsOf: dir.appendingPathComponent("rename-fixture"), encoding: .utf8)
+        let done = dir.appendingPathComponent("rename-done")
+        let restored = FileManager.default.fileExists(atPath: done.path)
+        var greeting = "checking\t\nacquiring\t\n"
+        if mode != nil {
+            greeting += restored ? "endpoint\t943\nlabel\t资料备份 2026\n" : "endpoint\t942\nlabel\tSource\n"
+        }
+        greeting += restored ? "ready\t/Volumes/资料备份 2026 1\n" : "ready\t/Volumes/Fixture\n"
+        try output.write(contentsOf: Data(greeting.utf8))
         var input = pollfd(fd: STDIN_FILENO, events: Int16(POLLIN), revents: 0)
         var requests = 0
         for _ in 0..<600 {
             if poll(&input, 1, 20) != 0 {
                 var cmd: UInt8 = 0
                 guard read(STDIN_FILENO, &cmd, 1) == 1 else { exit(2) }
+                if cmd == 110, let mode {
+                    let data = try FileHandle.standardInput.read(upToCount: 194)
+                    guard !restored, data == VolumeLabel.command(from: "Source", to: "资料备份 2026")?.dropFirst()
+                    else { exit(5) }
+                    requests += 1
+                    if requests == 1 {
+                        try output.write(contentsOf: Data("busy\tin-use\n".utf8))
+                        continue
+                    }
+                    try output.write(contentsOf: Data("verifying\t\nrenaming\t\n".utf8))
+                    if mode == "--rename-failed" {
+                        try output.write(contentsOf: Data("failed\t5 rename verification\n".utf8))
+                        exit(3)
+                    }
+                    if mode == "--rename-offline" {
+                        try output.write(contentsOf: Data("renameOffline\t\n".utf8))
+                    } else if mode == "--rename-stale" {
+                        try output.write(contentsOf: Data("renamed\t/Volumes/Sample\n".utf8))
+                    } else {
+                        try Data().write(to: done, options: .withoutOverwriting)
+                        try output.write(contentsOf: Data("renamed\t/Volumes/资料备份 2026 1\n".utf8))
+                    }
+                    return
+                }
                 if cmd == 112 {
                     try output.write(contentsOf: Data("verifying\t\npaused\t\n".utf8))
                     return

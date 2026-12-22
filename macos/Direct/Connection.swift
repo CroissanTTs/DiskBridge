@@ -8,6 +8,32 @@ struct Attachment: Hashable, Sendable {
     init(_ v: TrayVolume) { whole = v.connection; media = v.media }
 }
 
+/// A successful eject only describes the old mount. On unlock the system
+/// can restore a read-only mount with the original attachment identifiers.
+/// A missing inventory or an ambiguous name invalidates the success notice.
+struct DriveNotice {
+    private(set) var text: Phrase?
+    private let ejected: [TrayVolume]
+    init(_ text: Phrase? = nil, ejected: [TrayVolume] = []) {
+        self.text = text
+        self.ejected = ejected
+    }
+    mutating func reconcile(_ snapshot: [TrayVolume]?) {
+        guard !ejected.isEmpty else { return }
+        guard let snapshot else { self = Self(); return }
+        for current in snapshot where current.mounted {
+            if ejected.contains(where: { old in
+                (old.connection != 0 && old.connection == current.connection) ||
+                old.child.whole == current.child.whole ||
+                old.name.caseInsensitiveCompare(current.name) == .orderedSame
+            }) {
+                self = Self()
+                return
+            }
+        }
+    }
+}
+
 /// In-memory only. Ask once per physical connection, not per partition,
 /// notification, rescan or mount point. This never spends a mount attempt.
 struct SetupDrives {
@@ -78,6 +104,7 @@ struct EntryAccess {
     enum Outcome { case checked, denied, changed }
     private enum Phase { case idle, pending, checked, denied }
     private var phase = Phase.idle
+    var checked: Bool { phase == .checked }
 
     var warning: Phrase? {
         phase == .denied ? .networkAccess : nil
@@ -144,14 +171,55 @@ struct EntryAccess {
     }
 }
 
+enum VolumeLabel {
+    static let limit = 32
+    private static let reserved = Set("<>:\"/\\|?*,".utf16)
+
+    // Mirror the core's checkLabel. Validate UTF-16 units, including both
+    // halves of an emoji, without trimming or normalizing the stored name.
+    static func valid(_ value: String) -> Bool {
+        let units = value.utf16
+        guard units.count <= limit, let first = units.first, let last = units.last,
+              first != 45, first != 46, first != 32, last != 46, last != 32 else { return false }
+        return units.allSatisfy {
+            switch $0 {
+            case 0...31, 0x7f...0xa0, 0xad, 0x61c, 0x1680, 0x180e, 0x2000...0x200f,
+                 0x2028...0x202f, 0x205f...0x206f, 0x3000, 0xfeff: false
+            default: !reserved.contains($0)
+            }
+        }
+    }
+    static func command(from old: String, to new: String) -> Data? {
+        guard old != new, old.isEmpty || valid(old), valid(new) else { return nil }
+        // Single write below PIPE_BUF. The receiver refuses incomplete
+        // frames instead of interpreting label bytes as control commands.
+        var data = Data([110, UInt8(old.utf8.count), UInt8(new.utf8.count)])
+        data.append(contentsOf: old.utf8)
+        data.append(contentsOf: new.utf8)
+        data.append(Data(count: 3 + 6 * limit - data.count))
+        return data
+    }
+    static func matches(_ name: String, mount: String) -> Bool {
+        guard valid(name), Catalog.validMount(mount) else { return false }
+        let leaf = mount.dropFirst(9)
+        if leaf == name { return true }
+        guard let space = leaf.lastIndex(of: " "), leaf[..<space] == name else { return false }
+        let suffix = leaf[leaf.index(after: space)...]
+        return suffix.wholeMatch(of: /[1-9][0-9]*/) != nil
+    }
+}
+
 struct ProgressView: Sendable {
     enum State: String, Sendable {
         case starting, checking, acquiring, recovering, ready, busy, stopped, verifying
         case detached, failed, paused, ejected, released, disconnected, interrupted
+        case renaming, renamed, renameOffline
     }
     let original: TrayVolume
     private(set) var state = State.starting
     private(set) var endpoint: UInt64 = 0
+    private(set) var label: String?
+    private(set) var restoredPath: String?
     private(set) var path = ""
     private(set) var detail = ""
     private(set) var refusal: EjectReason = .unknown
@@ -160,9 +228,12 @@ struct ProgressView: Sendable {
     init(_ device: TrayVolume) { original = device }
 
     var canOpen: Bool { state == .ready || state == .busy }
+    var canRename: Bool { canOpen && label != nil && endpoint != 0 && Connections.eligible(original) }
     var canEject: Bool { canOpen || state == .stopped }
     var mayUnplug: Bool { state == .ejected }
-    var terminal: Bool { [.paused, .ejected, .failed, .released, .disconnected, .interrupted].contains(state) }
+    var terminal: Bool {
+        [.paused, .ejected, .failed, .released, .disconnected, .interrupted, .renamed, .renameOffline].contains(state)
+    }
     // With no menu bar button, errors on an active writer need a visible
     // route. Normal read-only refusals and open documents stay quiet.
     func backgroundWarning(workerFailed: Bool = false) -> Phrase? {
@@ -185,6 +256,9 @@ struct ProgressView: Sendable {
         case .ready, .busy: .readWrite
         case .stopped: .writesStopped
         case .verifying: verifiedGiB == 0 ? .verifying : .verified(verifiedGiB)
+        case .renaming: .renaming
+        case .renamed: .labelSaved
+        case .renameOffline: .labelOffline
         case .interrupted: .interrupted
         case .paused: .readOnly
         case .ejected: .ejected
@@ -233,6 +307,13 @@ struct ProgressView: Sendable {
             endpoint = id
             return true
         }
+        if parts[0] == "label" {
+            let text = String(parts[1])
+            guard [.acquiring, .recovering].contains(state), endpoint != 0, label == nil,
+                  text.isEmpty || VolumeLabel.valid(text) else { return false }
+            label = text
+            return true
+        }
         if parts[0] == "verifiedGiB" {
             guard state == .verifying, let size = UInt64(parts[1]), size > verifiedGiB,
                   String(size) == parts[1] else { return false }
@@ -260,6 +341,11 @@ struct ProgressView: Sendable {
             default: refusal = .unknown
             }
         case .verifying: guard canEject else { return false }
+        case .renaming: guard state == .verifying, label != nil, value.isEmpty else { return false }
+        case .renamed:
+            guard state == .renaming, Catalog.validMount(value) else { return false }
+            restoredPath = value
+        case .renameOffline: guard state == .renaming, value.isEmpty else { return false }
         case .ejected, .paused, .released, .disconnected, .interrupted: guard state == .verifying else { return false }
         case .detached: guard !canOpen else { return false }
         case .failed:

@@ -1,16 +1,44 @@
 // SPDX-License-Identifier: MIT
 import AppKit
 
+@MainActor struct RemovalAccount {
+    let defaults: UserDefaults
+    let domain: String
+    let sidebar: FinderSidebar
+    let unregister: () -> Bool
+    let trash: @Sendable (URL) throws -> Void
+
+    func clean(_ paths: RemovalPaths, includeLogs: Bool) async -> RemovalResult {
+        var findings: RemovalResult = []
+        if !unregister() { findings.insert(.login) }
+        if !(await sidebar.removeOwned()) {
+            // Preserve the owner token for a future retry. Never guess which
+            // Finder entries belong to this account by their display name.
+            findings.insert(.sidebar)
+        }
+        let owner = defaults.string(forKey: "finderSidebarOwner")
+        findings.formUnion(paths.cleanUserData(defaults: defaults, domain: domain,
+                                              includeLogs: includeLogs, trash: trash))
+        if findings.contains(.sidebar), let owner {
+            defaults.set(owner, forKey: "finderSidebarOwner")
+            findings.insert(.preferences)
+        }
+        return findings
+    }
+}
+
 /// The app Finder copied is the menu app. Stay in the same process when
 /// configuration finishes. Nothing in a disk image can start a volume worker.
 @MainActor final class FirstRun: NSObject, NSApplicationDelegate {
-    enum Reason { case image, drive, permissions, manage }
+    enum Reason { case image, drive, permissions, manage, uninstall }
     private var reason: Reason = .image
     private var runner: SetupInstaller?
     private var panel: SetupWindow?
+    private var review: (RemovalPaths, InstallPlan.State)?
     #if DISKBRIDGE_SETUP_TESTS
     var testPanel: SetupWindow? { panel }
     var injectedTray: Tray?
+    var testAccount: RemovalAccount?
     #endif
     private var tray: Tray?
     private var login = false
@@ -54,7 +82,7 @@ import AppKit
         #endif
     }
 
-    private func show(_ page: SetupWindow.Page) {
+    private func show(_ page: SetupWindow.Page, rescue: Bool = false) {
         if panel == nil {
             let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? ""
             let build = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? ""
@@ -64,6 +92,7 @@ import AppKit
             view.detected = reason == .drive
             panel = view
         }
+        panel?.allowRescue = rescue
         panel?.show(page)
         reveal()
     }
@@ -73,14 +102,26 @@ import AppKit
         revision += 1
         let ticket = revision
         let app = Bundle.main.bundleURL
-        if panel != nil || reason == .manage || reason == .permissions { show(.checking) }
+        let uninstall = reason == .uninstall
+        let installed = tray != nil
+        review = nil
+        if panel != nil || reason == .manage || reason == .permissions || uninstall { show(.checking) }
         Task {
             do {
-                let (next, state, online) = try await Task.detached(priority: .userInitiated) {
+                let (next, state, online, paths) = try await Task.detached(priority: .userInitiated) {
                     let next = SetupInstaller(plan: releasePlan, app: app, seal: try MenuIdentity.running())
                     let state = try next.inspect()
                     let online = state == .current ? try next.operational() : false
-                    return (next, state, online)
+                    let paths: RemovalPaths?
+                    if uninstall {
+                        guard state != .conflict, state != .previous || next.plan.previousSeal != nil
+                            else { throw SetupIssue.conflict }
+                        try next.requireIdle()
+                        paths = try next.removalPaths(installed: installed)
+                    } else {
+                        paths = installed ? nil : try? next.removalPaths(installed: false)
+                    }
+                    return (next, state, online, paths)
                 }.value
                 guard ticket == revision else { return }
                 if reason == .drive && tray?.hasSetupDrive != true {
@@ -89,11 +130,14 @@ import AppKit
                 }
                 runner = next
                 tray?.acknowledgeDrives()
-                if state == .current && !online { show(.offline) }
+                if uninstall, let paths {
+                    review = (paths, state)
+                    show(.review(rescue: !installed))
+                } else if !installed && paths != nil {
+                    show(.copy, rescue: true)
+                } else if state == .current && !online { show(.offline) }
                 else if !next.atDestination {
-                    // A matching DMG can remove its own service after the
-                    // user has already moved the app to the Trash.
-                    show(state == .current ? .ready(.current) : .copy)
+                    show(state == .current || state == .orphan ? .ready(state) : .copy)
                 } else if state == .current && reason != .manage {
                     finish(verified: true, permissions: true)
                 } else { show(.ready(state)) }
@@ -110,7 +154,7 @@ import AppKit
         guard let panel, !working, panel.window.attachedSheet == nil else { return }
         switch action {
         case .close:
-            if tray != nil, panel.page != .removed {
+            if tray != nil, panel.page != .removed, !panel.page.finished {
                 finish(verified: panel.page == .ready(.current) || panel.page == .installed)
             } else { NSApp.terminate(nil) }
         case .showApplications:
@@ -118,6 +162,19 @@ import AppKit
             NSWorkspace.shared.open(URL(fileURLWithPath: "/Applications"))
             NSApp.terminate(nil)
         case .refresh: check()
+        case .reviewRescue:
+            guard tray == nil, panel.page == .copy, panel.allowRescue else { return }
+            reason = .uninstall
+            check()
+        case .uninstall(let includeLogs):
+            guard reason == .uninstall, let review, panel.page == .review(rescue: !review.0.installed)
+                else { return }
+            uninstall(review.0, state: review.1, includeLogs: includeLogs)
+        case .privacy:
+            guard panel.page.finished,
+                  let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles")
+                else { return }
+            NSWorkspace.shared.open(url)
         case .open:
             if panel.page == .installed { finish(verified: true) }
         case .perform(let operation):
@@ -139,6 +196,60 @@ import AppKit
         }
     }
 
+    private func uninstall(_ paths: RemovalPaths, state: InstallPlan.State, includeLogs: Bool) {
+        guard let panel, let runner, !working else { return }
+        #if DISKBRIDGE_SETUP_TESTS
+        guard let account = testAccount else { fatalError("Missing isolated removal fixture") }
+        #else
+        let account = RemovalAccount(defaults: .standard, domain: "app.diskbridge.direct",
+                                     sidebar: tray?.removalSidebar ?? FinderSidebar(preferences: .standard),
+                                     unregister: { Startup.unregisterForRemoval() }, trash: RemovalPaths.trash)
+        #endif
+        let prompt = panel.language(.removalPrompt)
+        revision += 1
+        review = nil
+        panel.show(.uninstalling)
+        Task {
+            do {
+                // Recheck after review, after authorization, and immediately
+                // before touching the user-owned app. Never force an eject.
+                try await Task.detached(priority: .userInitiated) {
+                    guard paths.matchesApp(), try runner.inspect() == state else { throw SetupIssue.conflict }
+                    try runner.requireIdle()
+                    switch state {
+                    case .current, .previous: try runner.perform(.remove, prompt: prompt, removing: state)
+                    case .orphan: try runner.perform(.clean, prompt: prompt, removing: state)
+                    case .fresh: break
+                    case .conflict: throw SetupIssue.conflict
+                    }
+                    guard paths.matchesApp(), try runner.inspect() == .fresh else { throw SetupIssue.incomplete }
+                    try runner.requireIdle()
+                }.value
+            } catch {
+                panel.show(.issue(error as? SetupIssue ?? .failed))
+                return
+            }
+            tray?.prepareToLeave()
+            var findings = await account.clean(paths, includeLogs: includeLogs)
+            let trash = account.trash
+            let final = await Task.detached(priority: .userInitiated) { () -> RemovalResult in
+                var result: RemovalResult = []
+                do {
+                    try runner.requireIdle()
+                    guard try runner.inspect() == .fresh, paths.moveApp(trash: trash) else {
+                        throw SetupIssue.incomplete
+                    }
+                } catch { result.insert(.app) }
+                // After a successful move the running app's original URL
+                // no longer exists. Check the independent system state.
+                if (try? runner.inspectSystem()) != .fresh { result.insert(.service) }
+                return result
+            }.value
+            findings.formUnion(final)
+            panel.show(.uninstalled(findings))
+        }
+    }
+
     private func perform(_ operation: SetupOperation) {
         guard let panel, let runner, !working else { return }
         let prompt = panel.language(operation.prompt)
@@ -149,7 +260,10 @@ import AppKit
                 try await Task.detached(priority: .userInitiated) {
                     try runner.perform(operation, prompt: prompt)
                 }.value
-                if operation == .remove {
+                if operation == .clean {
+                    // Cleanup never authorizes a replacement, even if a drive is attached.
+                    panel.show(runner.atDestination ? .ready(.fresh) : .copy)
+                } else if operation == .remove {
                     if runner.atDestination { _ = Startup.unregisterForRemoval() }
                     panel.show(.removed)
                 } else {
@@ -167,8 +281,10 @@ import AppKit
         panel?.window.orderOut(nil)
         panel = nil
         runner = nil
+        review = nil
+        let restore = reason == .uninstall
         reason = .image
-        tray?.finishManaging(language, verified: verified, permissions: permissions)
+        tray?.finishManaging(language, verified: verified, permissions: permissions, returnToSettings: restore)
     }
 
     private func openMenu() {

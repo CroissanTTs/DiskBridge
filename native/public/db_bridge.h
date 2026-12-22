@@ -55,6 +55,13 @@ int db_mount(const DBDevice *,const char *expected,const char *journal,unsigned 
 void db_drop(DBVolume *);
 int db_finish(DBVolume *);
 int db_sync(DBVolume *);
+// The actual UTF-8 label, including the empty string. Never a Finder alias.
+int db_label(DBVolume *,char *label,size_t capacity);
+int db_check_label(const char *desired);
+// One owner-only operation on the same writable handle AFTER db_finish.
+// No path, file reference, or transport RPC can change volume metadata.
+// Keep exclusive ownership until this returns and the handle is dropped.
+int db_rename_closed(DBVolume *,const char *expected,const char *desired);
 #ifdef DISKBRIDGE_QUEUE_TRIAL
 // The private test worker alone uses this, after a durable, idle commit.
 int db_trial_queue(DBVolume *,unsigned workers,size_t blockBytes);

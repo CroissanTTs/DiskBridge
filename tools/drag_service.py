@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: MIT
 """Build sealed service-only packages. Never install or launch components here."""
 import hashlib
+import json
 from pathlib import Path
 import plistlib
 import re
@@ -15,12 +16,61 @@ RECEIPT = d.BUNDLE + ".service"
 PAIR = Path("Library/PrivilegedHelperTools/app.diskbridge.direct.menu.cdhash")
 
 
-def manifest(root, build=d.BUILD):
-    expected = {d.DAEMON, WORKER}
+def manifest(root, worker, build=d.BUILD):
+    """Only the root-owned broker and launch definition leave the app."""
+    expected = {d.BROKER, d.DAEMON}
+    found = {}
+    for entry in root.rglob("*"):
+        name = entry.relative_to(root)
+        need(not entry.is_symlink() and not entry.stat().st_mode & 0o6022, "Unsafe broker entry")
+        if entry.is_dir():
+            need(any(name in p.parents for p in expected), "Unexpected broker directory")
+            continue
+        need(name in expected and entry.is_file() and entry.stat().st_nlink == 1 and
+             bool(entry.stat().st_mode & 0o111) == (name == d.BROKER), "Unexpected system executable")
+        found[name] = hashlib.sha256(entry.read_bytes()).hexdigest()
+    need(found.keys() == expected, "Missing disk service")
+    d.account(root / d.BROKER, d.SERVICE)
+    binary = (root / d.BROKER).read_bytes()
+    need(re.fullmatch("[0-9a-f]{40}", worker) and worker.encode() in binary and
+         all(("/" + str(path)).encode() in binary for path in (d.WORKER, d.MENU_BINARY, PAIR)),
+         "Missing worker, parent or authorization pin")
+    info = plistlib.loads(run("xcrun", "otool", "-X", "-P", root / d.BROKER, capture=True))
+    need(info["CFBundleVersion"] == str(build) and info["CFBundleShortVersionString"] == d.VERSION
+         and info["CFBundleIdentifier"] == d.SERVICE and info["CFBundleExecutable"] == d.BROKER.name
+         and info["DiskBridgePrivateTrial"] is False, "Wrong broker identity")
+    daemon = plistlib.loads((root / d.DAEMON).read_bytes())
+    need(daemon == {"Label": d.SERVICE, "ProgramArguments": ["/" + str(d.BROKER)],
+                    "AssociatedBundleIdentifiers": [d.BUNDLE], "MachServices": {d.SERVICE: True},
+                    "UserName": "root", "ProcessType": "Interactive"}, "Unexpected service definition")
+    return found
+
+
+def helper_files():
+    expected = {WORKER}
     expected.update(d.ACCESS / "Contents" / name for name in (
         "Info.plist", "Resources/DiskBridge.icns", "Resources/LICENSE.txt",
         "MacOS/DiskBridgeAccess", "_CodeSignature/CodeResources"))
     expected.update(p for p in d.privacy_paths() if d.ACCESS in p.parents)
+    return expected
+
+
+def known_orphans():
+    """Only service file digests. Never take cleanup targets from a manifest."""
+    data = json.loads(Path(__file__).with_name("known-service-orphans.json").read_text())
+    found = []
+    for version, hashes in data.items():
+        need(re.fullmatch(r"0\.4\.0\.5[5-9]", version), "Unexpected orphan release")
+        expected = {d.BROKER} if version.endswith(".59") else helper_files()
+        fixed = {str(path.relative_to(d.BROKER.parent)): path for path in expected}
+        need(fixed.keys() == hashes.keys() and all(re.fullmatch("[0-9a-f]{64}", h) for h in hashes.values()),
+             "Orphan manifest must contain one exact service")
+        found.append({path: hashes[name] for name, path in fixed.items()})
+    return found
+
+
+def legacy_manifest(root, build):
+    expected = helper_files() | {d.DAEMON}
     found = {}
     for entry in root.rglob("*"):
         need(not entry.is_symlink(), "Link in service payload")
@@ -81,7 +131,12 @@ def legacy(stage, source):
                  and drag.digest(part).encode() in (app / "Contents/MacOS/Disk Bridge").read_bytes(),
                  "Predecessor did not pin the service")
             run("/usr/sbin/pkgutil", "--expand-full", part, stage / "prior")
-        return manifest(stage / "prior/Payload", build=int(number)), d.VERSION + "." + number, seal
+            if int(number) >= 59:
+                worker = d.account(app / d.WORKER.relative_to(d.MENU), d.WORKER_ID)
+                files = manifest(stage / "prior/Payload", worker, int(number))
+            else:
+                files = legacy_manifest(stage / "prior/Payload", int(number))
+        return files, d.VERSION + "." + number, seal
     files, version = d.previous(stage, source, False)
     need(int(version.rsplit(".", 1)[1]) >= 51 and d.AGENT not in files, "Need a recent menu-only predecessor")
     old = {k: v for k, v in files.items() if k == d.DAEMON or d.ACCESS in k.parents}
@@ -90,6 +145,7 @@ def legacy(stage, source):
 
 
 def guard(files):
+    need(files and all(re.fullmatch("[0-9a-f]{64}", h) for h in files.values()), "Invalid payload manifest")
     checks, _, folders = d.owned_files(files)
     # Only accept one exact product. Unknown helper contents are never owned
     # by an update or removal, even when the receipt looks plausible.
@@ -98,9 +154,16 @@ def guard(files):
         checks.append(f'[ "$(/usr/bin/stat -f %u {path})" -eq 0 ] || exit 1')
         if p in files:
             checks.append(f'[ "$(/usr/bin/stat -f %l {path})" -eq 1 ] || exit 1')
-    checks += [f'[ "$(/usr/bin/find "$access" -print | /usr/bin/wc -l)" -eq {len(folders)+len(files)-1} ] || exit 1',
-               '[ -z "$(/usr/bin/find "$access" "$daemon" \\( -perm -002 -o -perm -020 \\) -print)" ] || exit 1',
-               '/usr/bin/codesign --verify --strict --deep "$access"']
+    if d.DAEMON in files:
+        checks.append('[ "$(/usr/bin/stat -f %Lp "$daemon")" = 644 ] || exit 1')
+    if d.BROKER in files:
+        checks += ['[ "$(/usr/bin/stat -f %Lp "$broker")" = 755 ] || exit 1',
+                   '/usr/bin/codesign --verify --strict "$broker"']
+    else:
+        count = len(folders) + len(files) - int(d.DAEMON in files)
+        checks += [f'[ "$(/usr/bin/find "$access" -print | /usr/bin/wc -l)" -eq {count} ] || exit 1',
+                   '[ -z "$(/usr/bin/find "$access" \\( -perm -002 -o -perm -020 \\) -print)" ] || exit 1',
+                   '/usr/bin/codesign --verify --strict --deep "$access"']
     return "\n".join(checks)
 
 
@@ -111,34 +174,51 @@ set -eu
 PATH=/usr/bin:/bin:/usr/sbin:/sbin
 export PATH
 access='/Library/PrivilegedHelperTools/DiskBridge Access.app'
+broker='/Library/PrivilegedHelperTools/DiskBridge Access'
 daemon='/Library/LaunchDaemons/app.diskbridge.direct.access.plist'
 record='/Library/PrivilegedHelperTools/app.diskbridge.direct.menu.cdhash'
 for base in /Library /Library/PrivilegedHelperTools /Library/LaunchDaemons; do
     [ -d "$base" ] && [ ! -L "$base" ] && [ "$(/usr/bin/stat -f %u "$base")" -eq 0 ] || exit 1
     [ "$(/usr/bin/find "$base" -maxdepth 0 ! -perm -002 ! -perm -020 -print)" = "$base" ] || exit 1
 done
-[ -f "$record" ] && [ ! -L "$record" ] && [ "$(/usr/bin/stat -f %u "$record")" -eq 0 ] || exit 1
-[ "$(/usr/bin/stat -f %Lp "$record")" = 644 ] && [ "$(/usr/bin/stat -f %z "$record")" = 40 ] || exit 1
-pin=$(/bin/cat "$record")
-printf '%s\n' "$pin" | /usr/bin/grep -Eq '^[0-9a-f]{40}$' || exit 1
+vacant() {
+    [ ! -e "$1" ] && [ ! -L "$1" ] || exit 1
+}
 idle() {
     if /usr/bin/pgrep -x 'DiskBridgeVolume' >/dev/null; then exit 1; else [ "$?" -eq 1 ] || exit 1; fi
     if /usr/bin/pgrep -f '^(/Applications/Disk Bridge[.]app|/Library/PrivilegedHelperTools/DiskBridge Access[.]app)/Contents/Helpers/DiskBridgeVolume( |$)' >/dev/null; then exit 1; else [ "$?" -eq 1 ] || exit 1; fi
     mounts=$(/sbin/mount)
     case "$mounts" in *'/svc>:/DiskBridge-'*) exit 1 ;; esac
 }
+unloaded() {
+    if /bin/launchctl print system/app.diskbridge.direct.access >/dev/null 2>&1; then exit 1
+    else [ "$?" -eq 113 ] || exit 1; fi
+}
 stop_service() {
     idle
-    if /bin/launchctl print system/app.diskbridge.direct.access >/dev/null 2>&1; then
+    if job=$(/bin/launchctl print system/app.diskbridge.direct.access 2>/dev/null); then
+        program=$(printf '%s\n' "$job" | /usr/bin/sed -n 's/^[[:space:]]*program = //p')
+        source=$(printf '%s\n' "$job" | /usr/bin/sed -n 's/^[[:space:]]*path = //p')
+        [ "$program" = "$1" ] && [ "$source" = "$daemon" ] || exit 1
         /bin/launchctl bootout system/app.diskbridge.direct.access
+    else
+        [ "$?" -eq 113 ] || exit 1
     fi
-    if /bin/launchctl print system/app.diskbridge.direct.access >/dev/null 2>&1; then exit 1; fi
+    unloaded
     idle
 }
 absent() {
     if /usr/sbin/pkgutil --pkg-info "$1" >/dev/null 2>&1; then exit 1; else [ "$?" -eq 1 ] || exit 1; fi
 }
 idle
+"""
+
+APPROVAL = r"""
+[ -f "$record" ] && [ ! -L "$record" ] && [ "$(/usr/bin/stat -f %u "$record")" -eq 0 ] || exit 1
+[ "$(/usr/bin/stat -f %Lp "$record")" = 644 ] && [ "$(/usr/bin/stat -f %z "$record")" = 40 ] || exit 1
+[ "$(/usr/bin/stat -f %l "$record")" -eq STAMP_LINKS ] || exit 1
+pin=$(/bin/cat "$record")
+printf '%s\n' "$pin" | /usr/bin/grep -Eq '^[0-9a-f]{40}$' || exit 1
 """
 
 MENU_CHECK = r"""
@@ -152,76 +232,118 @@ menu='/Applications/Disk Bridge.app'
 """
 
 
-def scripts(op, files, old, previous):
+def scripts(op, files, old, previous, previous_seal=None):
     def receipt(identifier, version):
         need(re.fullmatch(r"[0-9]+(?:\.[0-9]+){3}", version), "Invalid receipt version")
         return f"/usr/sbin/pkgutil --pkg-info {identifier} | /usr/bin/grep -Fxq 'version: {version}'\n"
 
+    old_app = {k: v for k, v in old.items() if d.ACCESS in k.parents}
+    legacy_program = '"$access/Contents/MacOS/DiskBridgeAccess"'
+    if op == "clean":
+        def remove_one(candidates, program):
+            # A complete match must succeed in a single subshell. Every
+            # candidate checks the same fixed paths before any mutation.
+            choices = []
+            for entry in candidates:
+                need(entry.keys() == candidates[0].keys(), "Inconsistent orphan targets")
+                if entry not in choices:
+                    choices.append(entry)
+            checks = "\n".join(("if" if i == 0 else "elif") + " (\n" + guard(entry) + "\n); then :"
+                               for i, entry in enumerate(choices))
+            return checks + "\nelse exit 1\nfi\nstop_service " + program + "\n" + \
+                "\n".join(d.owned_files(choices[0])[1]) + "\n"
+
+        orphans = known_orphans()
+        brokers = [{d.BROKER: files[d.BROKER]}] + [entry for entry in orphans if d.BROKER in entry]
+        if d.BROKER in old:
+            brokers.append({d.BROKER: old[d.BROKER]})
+        helpers = [entry for entry in orphans if WORKER in entry]
+        if WORKER in old:
+            helpers.append(old_app)
+        # A third-party uninstaller can remove the receipt, job plist and
+        # pairing stamp while leaving an exact, still-running service behind.
+        before = HEADER + f'absent {RECEIPT}\nabsent {d.PKG}\nvacant "$daemon"\nvacant "$record"\n'
+        before += 'if [ -e "$broker" ] || [ -L "$broker" ]; then\nvacant "$access"\n'
+        before += remove_one(brokers, '"$broker"')
+        before += 'else\nvacant "$broker"\n' + remove_one(helpers, legacy_program)
+        return {"preinstall": before + 'fi\nvacant "$access"\nvacant "$broker"\nexit 0\n'}
     if op == "remove":
         _, remove, _ = d.owned_files(files)
-        before = HEADER + receipt(RECEIPT, d.VERSION + "." + str(d.BUILD))
-        before += guard(files) + "\nstop_service\n"
+        before = HEADER + APPROVAL.replace("STAMP_LINKS", "1")
+        if previous_seal:
+            need(re.fullmatch("[0-9a-f]{40}", previous_seal) and (WORKER in old or d.BROKER in old),
+                 "Removal of an older service requires an exact DMG pairing")
+            before += f'if [ "$pin" = "{previous_seal}" ]; then\nabsent {d.PKG}\n' + receipt(RECEIPT, previous)
+            before += ('vacant "$broker"\n' if old_app else 'vacant "$access"\n') + guard(old)
+            before += "\nstop_service " + (legacy_program if old_app else '"$broker"') + "\n"
+            before += "\n".join(d.owned_files(old)[1]) + '\nvacant "$access"\nvacant "$broker"\n'
+            before += f'/bin/rm "$record"\n/usr/sbin/pkgutil --forget {RECEIPT} >/dev/null\nexit 0\nfi\n'
+        before += receipt(RECEIPT, d.VERSION + "." + str(d.BUILD))
+        before += f'absent {d.PKG}\nvacant "$access"\n' + guard(files) + '\nstop_service "$broker"\n'
         before += "\n".join(remove) + '\n/bin/rm "$record"\n'
         before += f"/usr/sbin/pkgutil --forget {RECEIPT} >/dev/null\n"
         return {"preinstall": before + "exit 0\n"}
-    common = HEADER + MENU_CHECK.replace("BUILD_NUMBER", str(d.BUILD))
-    before = common + f"absent {RECEIPT}\n"
-    after = common + guard(files) + "\nidle\n/bin/launchctl bootstrap system \"$daemon\"\n"
-    if op == "update" and WORKER in old:
-        before = common + f"absent {d.PKG}\n" + receipt(RECEIPT, previous) + guard(old) + "\nstop_service\n"
-    elif op == "update":
-        before += receipt(d.PKG, previous) + guard(old) + "\nstop_service\n"
-        after += receipt(d.PKG, previous) + f"/usr/sbin/pkgutil --forget {d.PKG} >/dev/null\n"
+    # The staging transaction keeps a second link to roll the pairing
+    # back on installer failure. It drops that link before returning.
+    common = HEADER + APPROVAL.replace("STAMP_LINKS", "2") + MENU_CHECK.replace("BUILD_NUMBER", str(d.BUILD))
+    before = common
+    after = common + guard(files) + "\nidle\nunloaded\n"
+    if op == "update":
+        paired = WORKER in old or d.BROKER in old
+        before += f"absent {d.PKG if paired else RECEIPT}\n" + receipt(RECEIPT if paired else d.PKG, previous)
+        before += ('vacant "$broker"\n' if old_app else 'vacant "$access"\n') + guard(old)
+        before += "\nstop_service " + (legacy_program if old_app else '"$broker"') + "\n"
+        if old_app:
+            # PackageKit may have retired the old bundle. If it remains,
+            # check it again before removing only its manifest entries.
+            after += 'if [ -e "$access" ] || [ -L "$access" ]; then\n' + guard(old_app) + "\n"
+            after += "\n".join(d.owned_files(old_app)[1]) + "\nfi\n"
+        if not paired:
+            after += receipt(d.PKG, previous) + f"/usr/sbin/pkgutil --forget {d.PKG} >/dev/null\n"
     else:
-        before += f"absent {d.PKG}\n"
-        before += """for path in "$access" "$daemon"; do [ ! -e "$path" ] && [ ! -L "$path" ] || exit 1; done
-if /bin/launchctl print system/app.diskbridge.direct.access >/dev/null 2>&1; then exit 1; fi
-"""
+        need(op == "install", "Unknown service operation")
+        before += f'absent {RECEIPT}\nabsent {d.PKG}\nvacant "$access"\nvacant "$broker"\nvacant "$daemon"\nunloaded\n'
+    after += 'vacant "$access"\n/bin/launchctl bootstrap system "$daemon"\n'
     return {"preinstall": before + "exit 0\n", "postinstall": after + "exit 0\n"}
 
 
-def package(stage, op, root, files, old, previous):
+def package(stage, op, root, files, old, previous, worker, previous_seal=None):
     target = stage / op
     directory = target / "scripts"
     directory.mkdir(parents=True)
-    for name, body in scripts(op, files, old, previous).items():
+    for name, body in scripts(op, files, old, previous, previous_seal).items():
         path = directory / name
         path.write_text(body)
         path.chmod(0o755)
         run("/bin/sh", "-n", path)
-    if op == "remove":
-        identifier = RECEIPT + ".remove"
+    removal = op in ("remove", "clean")
+    if removal:
+        identifier = RECEIPT + "." + op
         flags = ["--nopayload"]
     else:
         identifier = RECEIPT
-        plist = target / "service.plist"
-        run("pkgbuild", "--analyze", "--root", root, plist)
-        items = plistlib.loads(plist.read_bytes())
-        need(len(items) == 1 and items[0]["RootRelativeBundlePath"] == str(d.ACCESS), "Expected the service only")
-        items[0].update(BundleIsRelocatable=False, BundleHasStrictIdentifier=True, BundleOverwriteAction="upgrade")
-        d.metadata(plist, items)
-        flags = ["--root", root, "--component-plist", plist, "--ownership", "recommended"]
+        flags = ["--root", root, "--ownership", "recommended"]
     output = target / (op.capitalize() + ".pkg")
     d.build_component(output, [*flags, "--scripts", directory, "--identifier", identifier, "--version",
-                                d.VERSION + "." + str(d.BUILD), "--install-location", "/"], payload=op != "remove")
+                                d.VERSION + "." + str(d.BUILD), "--install-location", "/"], payload=not removal)
     d.check_distribution_metadata(output)
     expanded = target / "expanded"
     run("/usr/sbin/pkgutil", "--expand-full", output, expanded)
     need({p.name: p.read_bytes() for p in (expanded / "Scripts").iterdir()} ==
          {p.name: p.read_bytes() for p in directory.iterdir()}, "Service scripts changed")
-    if op == "remove":
+    if removal:
         need(not (expanded / "Payload").exists(), "Unexpected removal payload")
     else:
-        need(manifest(expanded / "Payload") == files, "Service package differs from sealed payload")
+        need(manifest(expanded / "Payload", worker) == files, "Service package differs from sealed payload")
     return output
 
 
-def prepare(stage, root, predecessor):
+def prepare(stage, root, predecessor, worker):
     system = stage / "system"
     system.mkdir()
     shutil.move(root / "Library", system / "Library")
-    files = manifest(system)
+    files = manifest(system, worker)
     old, previous, previous_seal = legacy(stage, predecessor)
-    parts = {op: package(stage, op, system, files, old, previous)
-             for op in (["install", "remove", "update"] if previous else ["install", "remove"])}
+    operations = ["install", "remove", "clean"] + (["update"] if previous else [])
+    parts = {op: package(stage, op, system, files, old, previous, worker, previous_seal) for op in operations}
     return parts, files, previous, old, previous_seal

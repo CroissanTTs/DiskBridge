@@ -1,2 +1,2 @@
 "NSRemovableVolumesUsageDescription" = "Identify external NTFS data volumes and enable read and write access after safety checks.";
-"NSNetworkVolumesUsageDescription" = "Verify and safely unmount the local Finder volume. Disk Bridge uses a local connection and does not contact a remote server.";
+"NSNetworkVolumesUsageDescription" = "Verify local NTFS volumes, show them in the Finder sidebar and unmount them safely. Disk Bridge uses a local connection and does not contact a remote server.";

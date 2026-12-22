@@ -99,11 +99,7 @@ struct AccessSetup {
 // accepts no user path and exits before releasing its verification result.
 enum AccessCheck {
     static var worker: URL {
-        #if DISKBRIDGE_DRAG && !DISKBRIDGE_SETUP_TESTS
-        URL(fileURLWithPath: "/" + InstallPlan.helper + "/Contents/Helpers/DiskBridgeVolume")
-        #else
         Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers/DiskBridgeVolume")
-        #endif
     }
 
     static func run(device: String, media: UInt64, connection: UInt64) -> AccessSetup.Result {

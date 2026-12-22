@@ -3,6 +3,22 @@
 #include <chrono>
 
 namespace db {
+// Match the menu's single-component policy. The volume label is independent
+// of both DOS file names and any collision suffix assigned by the host.
+void checkLabel(std::u16string_view label) {
+    check(label.size()<=32,ENAMETOOLONG,"volume label too long");
+    check(!label.empty() && label.front()!=u'-' && label.front()!=u'.' &&
+          label.front()!=u' ' && label.back()!=u' ' && label.back()!=u'.',EINVAL,"volume label edges");
+    (void)encode(label);
+    for(char16_t c:label){
+        constexpr std::u16string_view banned=u"<>:\"/\\|?*,";
+        check(c>=32 && banned.find(c)==banned.npos && !(c>=0x7f && c<=0xa0) &&
+              c!=0xad && c!=0x61c && c!=0x1680 && c!=0x180e && !(c>=0x2000 && c<=0x200f) &&
+              !(c>=0x2028 && c<=0x202f) && !(c>=0x205f && c<=0x206f) && c!=0x3000 && c!=0xfeff,
+              EINVAL,"unsupported volume label");
+    }
+}
+
 void checkName(std::u16string_view name) {
     check(name.size()<=255,ENAMETOOLONG,"filename too long");
     check(!name.empty() && name.back()!=u'.' && name.back()!=u' ',EINVAL,"invalid filename suffix");

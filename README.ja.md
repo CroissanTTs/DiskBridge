@@ -4,6 +4,12 @@
 
 **Mac の Finder で外付け NTFS ドライブのファイルを直接編集し、元の場所に保存できます。** 初回設定後は、ドライブを接続すると Disk Bridge が自動でチェックします。条件を満たしたボリュームはルートから開けます。ドライブごとの選択やターミナル操作は不要です。
 
+[**ビルド 60 プレビュー · DMG**](https://github.com/CroissanTTs/DiskBridge/releases/tag/v0.4.0-60) · [インストールと削除の手順（英語）](https://github.com/CroissanTTs/DiskBridge/blob/v0.4.0-60/docs/DMG-SETUP.md#install-from-finder)
+
+アプリは「設定」から削除できます。アプリを先に削除した場合は、DMG から既知の残存ファイルを確認できます。新規インストールと対象のビルド 56 からの更新に対応しています。ビルド 52 は専用のアンインストーラで先に削除してください。このプレビュー版は Apple の公証を受けていません。
+
+### 安定版 · ビルド 52
+
 [**新規インストール**](https://github.com/CroissanTTs/DiskBridge/releases/download/v0.4.0-52/DiskBridge-0.4.0-52-mac-arm64.pkg) · [**ビルド 51 から更新**](https://github.com/CroissanTTs/DiskBridge/releases/download/v0.4.0-52/DiskBridge-0.4.0-52-mac-arm64-UPDATE.pkg) · [アンインストーラ](https://github.com/CroissanTTs/DiskBridge/releases/download/v0.4.0-52/DiskBridge-0.4.0-52-mac-arm64-Remove.pkg) · [初回設定](#初回設定) · [リリースノート](https://github.com/CroissanTTs/DiskBridge/releases/tag/v0.4.0-52) · [SHA-256](https://github.com/CroissanTTs/DiskBridge/releases/download/v0.4.0-52/SHA256SUMS.txt)
 
 **v0.4.0 · ビルド 52** &nbsp; Apple シリコン搭載 Mac · macOS 26.4 以降 &nbsp; · &nbsp; インストーラ 3.34 MiB &nbsp; · &nbsp; [MIT](LICENSE)

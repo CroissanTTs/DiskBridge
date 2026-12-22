@@ -110,6 +110,8 @@ struct DBVolume {
     std::unique_ptr<Ledger> ledger;
     std::unique_ptr<Writer> writer;
     std::unique_ptr<Inspector> reader;
+    std::string writerIdentity;
+    bool labelAttempted=false;
     U64 root=0,free=0;
     std::optional<Record> recent;
     DBMetrics counters{};
@@ -126,6 +128,7 @@ struct DBVolume {
         check(ident && medium.token()==ident,ESTALE,"device identity changed");
         if(folder){
             check(dev.write && dev.flush,EROFS,"read only resource");
+            writerIdentity=ident;
             ledger=std::make_unique<Ledger>(folder,pipe);
             auto result=ledger->recover();
             recovered=result.adoptDirty || result.rolledBack;
@@ -230,6 +233,38 @@ int db_sync(DBVolume* v){
     return route(v,[&]{
         v->usable();
         if(v->started)v->writer->sync();
+    });
+}
+int db_label(DBVolume* v,char* label,size_t size){
+    return route(v,[&]{
+        v->usable();
+        stringOut(label,size,encode(v->fs().label));
+    });
+}
+int db_check_label(const char* desired){
+    return initial([&]{checkLabel(decode(plain(desired)));});
+}
+int db_rename_closed(DBVolume* v,const char* expected,const char* desired){
+    return route(v,[&]{
+        check(v->writer && v->ledger,EROFS,"writable handle required");
+        check(v->done && !v->labelAttempted,EBUSY,"finish required before rename");
+        require(expected);
+        auto before=*expected?decode(plain(expected)):std::u16string{};
+        auto after=decode(plain(desired));
+        checkLabel(after);
+        check(v->fs().label==before && v->medium.token()==v->writerIdentity,ESTALE,"volume changed");
+        if(before==after)return;
+        v->labelAttempted=true;
+        v->pipe.drain();
+        v->ledger->beginClean();
+        // Fresh audit against the same descriptor under the same lease.
+        // The closed file API remains closed throughout, even on failure.
+        v->writer=std::make_unique<Writer>(v->pipe,*v->ledger);
+        v->writer->renameVolume(before,after);
+        Inspector verified(v->medium);
+        check(verified.label==after && !verified.dirty() && v->medium.token()==v->writerIdentity,
+              EIO,"volume label verification failed");
+        (void)audit(verified);
     });
 }
 #ifdef DISKBRIDGE_QUEUE_TRIAL
