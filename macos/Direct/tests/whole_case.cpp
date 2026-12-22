@@ -96,6 +96,19 @@ void rejectHandle(Server& server,Out arg){
     catch(Fault f){CHECK(f.code==70);return;}
     CHECK(false);
 }
+// Exercise MOUNT v3 in memory. Only the current export can yield its root.
+void checkMount(Server& host,std::string_view path,bool allowed){
+    Out call;
+    call.i(42,0,2,100005,3,1,0,0,0,0);
+    name(call,path);
+    auto reply=host.request(call.b);
+    In result{reply};
+    CHECK(result.i()==42 && result.i()==1);
+    for(int i=0;i<4;i++)CHECK(result.i()==0);
+    CHECK(result.i()==(allowed?0u:13u));
+    if(allowed)CHECK(host.get(result)==host.root && result.i()==1 && result.i()==1);
+    result.end();
+}
 void exercise(Server& host,u8 key,bool reopen){
     const u64 root=host.root;
     CHECK(root && root==host.volumeRoot && host.lookup(root,"..").ref==root);
@@ -139,10 +152,23 @@ int main() try {
     char path[PATH_MAX]{};
     CHECK(realpath("state",path));
     Out retired;
+    std::string previous;
     for(bool reopen:{false,true}){
         Image first("first.img",128ull<<20,512,path),second("second.img",144ull<<20,4096,path);
         CHECK(first.proof.token!=second.proof.token);
+        // Finder displays the final component, including the reserved collision suffix.
+        KernelMount one(first.local,"/Volumes/DB-整卷",1,1),two(second.local,"/Volumes/DB-整卷 1",1,2);
+        auto primary=first.local.exportName,other=second.local.exportName;
+        CHECK(primary.starts_with("/DiskBridge-") && primary.ends_with("/DB-整卷"));
+        CHECK(other.starts_with("/DiskBridge-") && other.ends_with("/DB-整卷 1"));
         Server a(first.local),b(second.local);
+        checkMount(a,primary,true);
+        checkMount(b,other,true);
+        checkMount(a,other,false);
+        checkMount(b,primary,false);
+        checkMount(a,"/DB-整卷",false);
+        if(reopen)checkMount(a,previous,false);
+        previous=primary;
         if(reopen)rejectHandle(a,retired);
         retired=handle(a,a.root);
         rejectHandle(b,retired);
@@ -154,6 +180,6 @@ int main() try {
             CHECK(!db_finish(a.v) && !db_finish(b.v));
         }
     }
-    std::cout<<"PASS public transport, two same-name volumes, root, cross-directory replace, isolation, reopen\n";
+    std::cout<<"PASS Finder names, session-specific mounts, two same-name volumes, root, cross-directory replace, isolation, reopen\n";
 }catch(Fault f){std::cerr<<"export error "<<f.code<<'\n';return 1;}
 catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}

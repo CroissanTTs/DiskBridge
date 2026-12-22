@@ -76,13 +76,15 @@ def test(stage, image, source, expected):
         shutil.copyfile(image, scratch)
         need(drag.digest(scratch) == drag.digest(image), "Image changed during preflight")
         drag.verify_single_window(scratch)
-        # Only the exact archived images may omit the new Finder button.
+        # Only the exact archived images may use earlier Finder layouts.
         variant = {
             "8e18fcbf9092d87174201e65404aa707dfc9a9285ec31566448ace3147fc8a02": "legacy",
             "f23cbb835d53d8a32c4fb2d817a4af88ca9a8e242d7c69fed597816fdd53701c": "visual",
             "1da05ce26e44588f7a54ffce38a8f66a9b6e8649c216c4c09734ae3bdc2f712f": "quick",
             "2f3bf1e4e5b1b047f96c6c4718d459aaf0f838da57292f43c389e2d2597a1f40": "two",
             "0e9cd3db4f167afd6bf1d0732495b4d67480e437235522251c1ceed2a4d2b7e0": "compact",
+            "1b20b1af9971fe4140c1ad5970b21c2a427ee495b4961936c4a9dc9558d26e45": "classic",
+            "7bd32887d4079f3d3a8dc04dac173e6ef7ed033f9551425214d7db0c605646f1": "inline",
         }.get(drag.digest(scratch), "link")
         with drag.mounted(scratch, stage / "mounted", False) as mount:
             app = mount / drag.NAME

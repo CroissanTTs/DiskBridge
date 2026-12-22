@@ -86,7 +86,15 @@ public:
         uuid_string_t text;
         uuid_generate_random(id);
         uuid_unparse_lower(id,text);
-        share=std::string("/DiskBridge-")+text;
+        // Finder uses the final NFS export component as its desktop name.
+        // Use the reserved mount name (including any collision suffix), while
+        // keeping the unique session prefix and exact export match intact.
+        const auto slash=point.rfind('/');
+        insist(slash!=std::string::npos,EINVAL,"missing mount name");
+        const auto name=std::string_view(point).substr(slash+1);
+        insist(volumeName(name),EINVAL,"invalid mount name");
+        share=std::string("/DiskBridge-")+text+"/";
+        share.append(name);
         view.exportName=share;
     }
     ~KernelMount(){join();}

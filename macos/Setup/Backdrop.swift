@@ -17,9 +17,9 @@ let appIcon = NSImage(contentsOfFile: args[4])!
 #endif
 // Window height includes up to 124 pt of Finder controls.
 #if SETUP_LAYOUT_PREVIEW
-let dim = NSSize(width: 912, height: 348)
+let dim = NSSize(width: 912, height: 400)
 #else
-let dim = NSSize(width: 912, height: 404)
+let dim = NSSize(width: 912, height: 456)
 #endif
 
 func color(_ hex: UInt32) -> NSColor {
@@ -42,7 +42,8 @@ func type(_ text: String, _ x: CGFloat, _ y: CGFloat, _ font: CGFloat, _ weight:
                                                 .foregroundColor: ink]
     let size = text.size(withAttributes: attrs)
     let pt = NSPoint(x: center ? x - size.width / 2 : x, y: dim.height - y - size.height)
-    precondition(pt.x >= 20 && pt.x + size.width <= dim.width - 20 && y >= 0 && y + size.height <= 312,
+    let maxX: CGFloat = x < 450 ? 438 : dim.width - 20
+    precondition(pt.x >= 20 && pt.x + size.width <= maxX && y >= 0 && y + size.height <= 364,
                  "Clipped text: \(text)")
     text.draw(at: pt, withAttributes: attrs)
 }
@@ -143,21 +144,25 @@ func render(scale: Int) -> NSBitmapImageRep {
     NSGraphicsContext.current = ctx
     NSGradient(starting: color(0xF2FAFB), ending: color(0xFBFCFE))!.draw(
         in: NSRect(origin: .zero, size: dim), angle: -90)
-    // Two steps. Finder owns both drag targets and the button above the
-    // only illustration. Keep the clickable icon clear of the pictured UI.
-    box(area(16, 12, 434, 298), 22, color(0xE5F3F4))
-    box(area(462, 12, 434, 298), 22, color(0xE5F3F4))
-    func step(_ n: Int, _ center: CGFloat, _ title: String, _ en: String) {
+    // Installation and first launch come before the conditional settings step.
+    // Finder owns both drag targets and the shortcut above the illustration.
+    let panel = color(0xE5F3F4)
+    box(area(16, 12, 434, 218), 22, panel)
+    box(area(16, 242, 434, 120), 22, panel)
+    box(area(462, 12, 434, 350), 22, panel)
+    func step(_ n: Int, _ center: CGFloat, _ top: CGFloat, _ title: String, _ en: String) {
         let width = title.size(withAttributes: [.font: NSFont.systemFont(ofSize: 17, weight: .semibold)]).width
         let enWidth = en.size(withAttributes: [.font: NSFont.systemFont(ofSize: 13, weight: .medium)]).width
         let x = center - (34 + width + 10 + enWidth) / 2
-        box(area(x, 26, 25, 25), 12.5, accent)
-        type(String(n), x + 12.5, 29, 14, .bold, .white, center: true)
-        type(title, x + 34, 26, 17, .semibold, ink)
-        type(en, x + 44 + width, 30, 13, .medium, muted)
+        precondition(x >= center - 203, "Step heading exceeds its panel")
+        box(area(x, top, 25, 25), 12.5, accent)
+        type(String(n), x + 12.5, top + 3, 14, .bold, .white, center: true)
+        type(title, x + 34, top, 17, .semibold, ink)
+        type(en, x + 44 + width, top + 4, 13, .medium, muted)
     }
-    step(1, 233, "拖拽安装", "Drag to Applications")
-    step(2, 679, "确认来源可信后双击", "Double-click if trusted")
+    step(1, 233, 26, "拖拽安装", "Drag to Applications")
+    step(3, 679, 26, "仅在被拦截时继续", "Only if blocked")
+    type("确认来源可信后再双击  ·  Double-click only if trusted", 679, 55, 12, .medium, muted, center: true)
 
     let centers = [CGFloat(126), 340]
     let iconY = CGFloat(135)
@@ -176,12 +181,17 @@ func render(scale: Int) -> NSBitmapImageRep {
     arrow.lineJoinStyle = .round
     accent.setStroke()
     arrow.stroke()
-    type("从「应用程序」打开 Disk Bridge", 233, 236, 15, .semibold, ink, center: true)
-    type("若提示「无法验证」，先点「完成」，再执行步骤二。", 233, 258, 14, .medium, ink, center: true)
-    type("Open from Applications. If blocked, click Done, then go to step 2.", 233, 281, 12, .medium, muted, center: true)
-    settings.draw(at: 507, top: 176, scale: 1)
+    // Separate the required first launch from the optional macOS settings shortcut.
+    box(area(36, 258, 44, 44), 22, accent)
+    type("2", 58, 262, 26, .bold, .white, center: true)
+    type("从「应用程序」打开 Disk Bridge", 94, 252, 23, .bold, ink)
+    type("Open Disk Bridge from Applications", 94, 283, 15, .semibold, muted)
+    box(area(94, 309, 332, 1), 0, ink.withAlphaComponent(0.15))
+    type("若提示「无法验证」，先点「完成」，再执行步骤三。", 94, 316, 14, .medium, ink)
+    type("If blocked, click Done, then go to step 3.", 94, 336, 13, .medium, muted)
+    settings.draw(at: 507, top: 202, scale: 1)
     type("本项目源码见 · Source code at   github.com/CroissanTTs/DiskBridge",
-         679, 288, 12, .medium, muted, center: true)
+         679, 336, 12, .medium, muted, center: true)
     #if SETUP_LAYOUT_PREVIEW
     let shortcut = NSPoint(x: 679, y: 80)
     let path = URL(fileURLWithPath: args[5]).standardizedFileURL.path

@@ -22,7 +22,7 @@ PRIVACY_URL = "x-apple.systempreferences:com.apple.settings.PrivacySecurity.exte
 PRIVACY_DATA = plistlib.dumps({"URL": PRIVACY_URL})
 # Finder's window bounds include the title, tab, path and status bars. Budget
 # up to 124 pt of chrome even when Finder overrides the hidden-bar settings.
-WINDOW = "{{110, 165}, {912, 436}}"
+WINDOW = "{{110, 165}, {912, 488}}"
 # Finder uses one square icon size for every item in this view.
 ICON_SIZE = 128
 POSITIONS = {NAME: (126, 135), "Applications": (340, 135), PRIVACY: (679, 80)}
@@ -142,10 +142,10 @@ def verify_single_window(image):
 def verify_volume(mount, app, parts, *, variant="link"):
     from ds_store import DSStore
     from mac_alias import Alias
-    need(variant in ("legacy", "visual", "quick", "two", "compact", "link"), "Unknown Finder layout")
+    need(variant in ("legacy", "visual", "quick", "two", "compact", "classic", "inline", "link"), "Unknown Finder layout")
     legacy = variant == "legacy"
     positions = POSITIONS
-    expected_size = WINDOW
+    expected_size = WINDOW if variant == "link" else "{{110, 165}, {912, 436}}"
     if legacy:
         positions = {NAME: (167, 189), "Applications": (473, 189)}
         expected_size = "{{180, 160}, {640, 458}}"
@@ -160,7 +160,7 @@ def verify_volume(mount, app, parts, *, variant="link"):
     need({p.name for p in mount.iterdir() if not p.name.startswith(".")} == set(positions),
          "Unexpected files in installer window")
     need(os.readlink(mount / "Applications") == "/Applications", "Invalid Applications shortcut")
-    if variant in ("quick", "two", "compact", "link"):
+    if variant in ("quick", "two", "compact", "classic", "inline", "link"):
         link = mount / ("隐私与安全性" if variant == "quick" else PRIVACY)
         if variant == "quick":
             need(link.is_symlink() and os.readlink(link) == "/System/Library/PreferencePanes/Security.prefPane",
@@ -178,7 +178,7 @@ def verify_volume(mount, app, parts, *, variant="link"):
                      "backgroundColorBlue", "gridOffsetX", "gridOffsetY")), "Incomplete icon view defaults")
             need(not any(window[key] for key in ("ShowSidebar", "ShowToolbar", "ShowStatusBar", "ShowPathbar"))
                  and layout_store["."]["vstl"] == (b"type", b"icnv") and view["arrangeBy"] == "none"
-                 and view["iconSize"] == {"link": ICON_SIZE, "compact": 88, "two": 128}.get(variant, 108)
+                 and view["iconSize"] == {"link": ICON_SIZE, "inline": 128, "classic": 128, "compact": 88, "two": 128}.get(variant, 108)
                  and view["textSize"] == 13 and view["labelOnBottom"]
                  and view["backgroundType"] == 2
                  and view["scrollPositionX"] == view["scrollPositionY"] == 0, "Unexpected Finder view settings")

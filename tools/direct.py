@@ -33,7 +33,7 @@ BUNDLE = "app.diskbridge.direct"
 WORKER_ID = BUNDLE + ".volume"
 PKG = BUNDLE + ".install"
 VERSION = "0.4.0"
-BUILD = 55
+BUILD = 56
 LANGUAGES = ("en", "zh-Hans", "zh-Hant")
 RESOURCES = HERE / "Resources"
 MIN_OS = "26.4"
@@ -512,7 +512,7 @@ def main():
         stage = Path(temp)
         root = stage / "root"
         if args.dmg:
-            name += "-Classic"
+            name += "-ThreeStep"
             parts = build(root, stage, None, image=args)
             artifact = drag.build_image(stage, root / MENU, name, parts)
             save_artifacts([artifact], location, name, args)

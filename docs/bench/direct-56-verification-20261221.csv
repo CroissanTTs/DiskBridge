@@ -1,0 +1,12 @@
+scope,check,status,note
+Build,environment,info,"Disk Bridge 0.4.0 (56), Apple silicon, macOS 26.5.1. All NTFS volumes used here were disposable images."
+Finder,previous-export,confirmed,"The final export component produced by build 55 was a random DiskBridge identifier for each of two same-name volumes."
+Finder,desktop-names,pass,"13 visible mounts using the build 56 export code. Finder desktop icons showed the requested names including Data, Data 1, Chinese, spaces, #, % and @. No session ID appeared."
+Finder,same-name-and-reattach,pass,"Data and Data 1 appeared simultaneously. The matching desktop icons disappeared after unmount. Data appeared under its own name when mounted again."
+Finder,normal-unmount,partial,"The test process unmounted 11 of 13 visible volumes directly. Two requests returned EPERM, once with Data and once with a mixed Chinese and English name. The harness used a normal diskutil unmount for each. No force or residual mounts."
+Finder,non-browsable-control,pass,"With nobrowse, four build 55 and four build 56 mounts unmounted directly. This does not identify the cause of the intermittent EPERM in the visible test."
+CTest,core-and-local,pass,"29 of 29 tests passed using a private sparse APFS image as test storage. The default location had insufficient headroom for 11 cases."
+CTest,local_direct_whole,pass,"Two same-label NTFS images with 512-byte and 4096-byte sectors. Accepted current export paths and rejected incorrect or stale paths. Independent readback verified overwrite and replacement."
+Setup,upgrade-preflight,pass,"Read-only host inspection matched the build 55 service. Simulated service upgrade, tampering rejection, installation and removal passed."
+Setup,menu-and-installer,pass,"Menu and setup tests passed in English, Simplified Chinese and Traditional Chinese. The DMG passed integrity and layout checks."
+Live checks,physical-ssd-and-service-upgrade,not-run,"No replacement of the installed service, physical disk access, Windows round trip or performance measurement for this build."

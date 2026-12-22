@@ -72,7 +72,7 @@ python3 -B tools/direct.py --verify-only
 
 如需本机构建，在隔离的测试环境使用 `python3 -B tools/direct.py`。安装包、对应的卸载包和 SHA-256 清单输出到 `dist/`。更新包需通过 `--upgrade-from` 指定上次使用的安装包，更新器会先匹配已安装的文件及版本。保留对应版本的卸载包。安装前先正常退出旧版，避免替换正在写盘的程序。
 
-第 55 版提供 [DMG 拖拽安装与按需配置的构建及验证方法](DMG-SETUP.md)。`--dmg` 生成分为左侧拖拽安装和右侧首次启动引导两步的 `-Classic.dmg`，保留同版本的原始镜像。首次从「应用程序」打开，无盘时进入菜单栏，检测到符合条件的外接 NTFS 数据盘后再引导配置。可通过 `--upgrade-from` 指定一份匹配的旧版 DMG 或 PKG。普通 PKG 的构建入口保持不变。
+第 56 版提供 [DMG 拖拽安装与按需配置的构建及验证方法](DMG-SETUP.md)。`--dmg` 生成 `-ThreeStep.dmg`。先拖拽安装，再从「应用程序」打开 Disk Bridge。仅在提示无法验证时查看右侧的第三步。首次打开时，无盘则进入菜单栏，检测到符合条件的外接 NTFS 数据盘后再引导配置。可通过 `--upgrade-from` 指定一份匹配的旧版 DMG 或 PKG。从第 55 版升级时须同时更新磁盘服务，重新挂载后访达才会显示正确卷名。普通 PKG 的构建入口保持不变。
 
 从第 50 版起，Disk Bridge 改用 [SMAppService.mainApp](https://developer.apple.com/documentation/servicemanagement/smappservice/mainapp) 管理当前用户的登录项。首次运行默认申请登录时启动，之后以系统设置为准。安装包仍包含按需启动的磁盘服务。由旧版升级时，只有安装记录、所有者和文件摘要均匹配才会移除旧的菜单栏启动文件。隐藏图标不影响磁盘权限或正在运行的卷进程。操作入口见[安装指南](NTFS-DIRECT.md#界面语言与后台运行)。
 
