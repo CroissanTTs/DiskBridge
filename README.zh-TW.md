@@ -4,9 +4,11 @@
 
 **直接在 Mac 的 Finder 開啟、編輯及儲存外接 NTFS 硬碟上的檔案。** 完成首次設定後，Disk Bridge 會自動檢查新接上的硬碟。通過檢查後，就能從卷宗的根目錄存取原有資料夾，無須每次指定硬碟或開啟「終端機」。
 
-[**第 60 版預覽 · 下載 DMG**](https://github.com/CroissanTTs/DiskBridge/releases/tag/v0.4.0-60) · [安裝與移除圖解](https://github.com/CroissanTTs/DiskBridge/blob/v0.4.0-60/docs/DMG-SETUP.md#從-finder-安裝)
+[**第 63 版預覽 · 下載 DMG**](https://github.com/CroissanTTs/DiskBridge/releases/tag/v0.4.0-63) · [安裝與移除圖解](https://github.com/CroissanTTs/DiskBridge/blob/v0.4.0-63/docs/DMG-SETUP.md#從-finder-安裝) · [儲存測試](https://github.com/CroissanTTs/DiskBridge/blob/v0.4.0-63/docs/bench/direct-63-save.md)
 
-只要拖曳一個 App。可從「設定」完整移除，若 App 已移走，也能從 DMG 清理已知殘留。支援全新安裝或從相符的第 56 版升級。第 52 版請先使用原版移除工具。預覽版未經 Apple 公證。
+第 63 版修正了「預覽程式」標註 PDF 後可能無法儲存的問題。Windows 預設隱藏已辨識的 Mac 配套檔案。直接覆寫會保留支援的 Windows 來源標記。若無法儲存，請保持文件開啟並另存新檔。
+
+將 Disk Bridge 拖到「應用程式」。支援全新安裝或從相符的第 60 版升級，取代 App 後請更新磁碟服務。第 52 版請先使用原版移除工具。此預覽版未經 Apple 公證。
 
 ### 穩定版 · 第 52 版
 
