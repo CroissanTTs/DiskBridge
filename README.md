@@ -4,9 +4,11 @@
 
 **Open, edit and save files on external NTFS drives in Finder.** After setup, Disk Bridge checks each drive when you plug it in. Eligible data volumes open from the root, so you can work in existing folders without copying files to your Mac first.
 
-[**Build 60 preview · DMG**](https://github.com/CroissanTTs/DiskBridge/releases/tag/v0.4.0-60) · [Install and uninstall](https://github.com/CroissanTTs/DiskBridge/blob/v0.4.0-60/docs/DMG-SETUP.md#install-from-finder)
+[**Build 63 preview · DMG**](https://github.com/CroissanTTs/DiskBridge/releases/tag/v0.4.0-63) · [Install and uninstall](https://github.com/CroissanTTs/DiskBridge/blob/v0.4.0-63/docs/DMG-SETUP.md#install-from-finder) · [Save tests](https://github.com/CroissanTTs/DiskBridge/blob/v0.4.0-63/docs/bench/direct-63-save.md#english)
 
-Drag one app to Applications. Uninstall from Settings or use the DMG to clean up known leftovers. For a fresh installation or a matching build 56 upgrade. Use the original uninstaller before switching from build 52. This preview has no Apple notarization.
+Build 63 fixes a PDF save failure in Preview and keeps recognized Mac companion files hidden in Windows. Direct replacements retain supported Windows origin data. If a save is refused, keep the document open and save a copy under a new name.
+
+Drag Disk Bridge to Applications. Use a fresh installation or upgrade a matching build 60, then update the disk service. Remove build 52 with its original uninstaller first. This preview is not notarized by Apple.
 
 ### Stable release · Build 52
 

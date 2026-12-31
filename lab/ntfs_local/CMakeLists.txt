@@ -9,34 +9,28 @@ target_compile_options(ntfs_local_service PRIVATE -Wall -Wextra -Wpedantic -Werr
 
 # CTest does not mount anything or request access to protected folders.
 if(BUILD_TESTING)
-  # Keep the two policies isolated. Neither can reach the production engine.
+  # Test the production engine directly. Only the packing experiment needs a
+  # separate library and zlib.
+  add_test(NAME local_origin
+    COMMAND /usr/bin/python3 -Bu "${CMAKE_CURRENT_SOURCE_DIR}/origin_case.py" $<TARGET_FILE:ntfs_local_service>)
+  set_tests_properties(local_origin PROPERTIES LABELS "ntfs_local" RUN_SERIAL TRUE TIMEOUT 120)
+
   get_target_property(engine_sources bridgefs SOURCES)
   get_target_property(engine_dir bridgefs SOURCE_DIR)
   list(TRANSFORM engine_sources PREPEND "${engine_dir}/" REGEX "^[^/]")
-  function(origin_image_service profile)
-    set(engine "bridgefs_${profile}")
-    set(service "ntfs_${profile}_service")
-    add_library(${engine} STATIC ${engine_sources} ${ARGN})
-    target_include_directories(${engine} PUBLIC $<TARGET_PROPERTY:bridgefs,INCLUDE_DIRECTORIES>
-                              PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
-    target_compile_features(${engine} PUBLIC cxx_std_20)
-    target_compile_options(${engine} PRIVATE $<TARGET_PROPERTY:bridgefs,COMPILE_OPTIONS>)
-    target_compile_definitions(${engine} PUBLIC $<TARGET_PROPERTY:bridgefs,INTERFACE_COMPILE_DEFINITIONS>
-                               PRIVATE DISKBRIDGE_ORIGIN_LAB $<TARGET_PROPERTY:bridgefs,COMPILE_DEFINITIONS>)
-    add_executable(${service} private.cpp)
-    target_link_libraries(${service} PRIVATE ${engine})
-    target_compile_options(${service} PRIVATE -Wall -Wextra -Wpedantic -Werror)
-  endfunction()
-
-  origin_image_service(origin)
-  add_test(NAME local_origin
-    COMMAND /usr/bin/python3 -Bu "${CMAKE_CURRENT_SOURCE_DIR}/origin_case.py" $<TARGET_FILE:ntfs_origin_service>)
-  set_tests_properties(local_origin PROPERTIES LABELS "ntfs_local" RUN_SERIAL TRUE TIMEOUT 120)
-
   find_package(ZLIB 1.2.9 REQUIRED)
-  origin_image_service(metadata appledouble.cpp)
-  target_compile_definitions(bridgefs_metadata PUBLIC DISKBRIDGE_METADATA_LAB)
+  add_library(bridgefs_metadata STATIC ${engine_sources} appledouble.cpp)
+  target_include_directories(bridgefs_metadata PUBLIC $<TARGET_PROPERTY:bridgefs,INCLUDE_DIRECTORIES>
+                             PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
+  target_compile_features(bridgefs_metadata PUBLIC cxx_std_20)
+  target_compile_options(bridgefs_metadata PRIVATE $<TARGET_PROPERTY:bridgefs,COMPILE_OPTIONS>)
+  target_compile_definitions(bridgefs_metadata PUBLIC DISKBRIDGE_METADATA_LAB
+                             $<TARGET_PROPERTY:bridgefs,INTERFACE_COMPILE_DEFINITIONS>
+                             PRIVATE $<TARGET_PROPERTY:bridgefs,COMPILE_DEFINITIONS>)
   target_link_libraries(bridgefs_metadata PRIVATE ZLIB::ZLIB)
+  add_executable(ntfs_metadata_service private.cpp)
+  target_link_libraries(ntfs_metadata_service PRIVATE bridgefs_metadata)
+  target_compile_options(ntfs_metadata_service PRIVATE -Wall -Wextra -Wpedantic -Werror)
   add_test(NAME local_appledouble
     COMMAND /usr/bin/python3 -Bu "${CMAKE_CURRENT_SOURCE_DIR}/appledouble.py" $<TARGET_FILE:ntfs_metadata_service>)
   set_tests_properties(local_appledouble PROPERTIES LABELS "ntfs_local" RUN_SERIAL TRUE TIMEOUT 150)

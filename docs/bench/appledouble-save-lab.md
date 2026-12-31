@@ -1,5 +1,7 @@
 # Disk Bridge · PDF 保存和配套数据读写复测
 
+**本页记录合入前的实验。** [第 63 版预览](direct-63-save.md)已采用单独保护来源的方案。配套文件合并仍限实验。
+
 2026-12-30 至 2026-12-31，macOS 26.5.1，Apple 芯片，arm64 Release。本文延续[第一轮命名数据流实验](appledouble-stream-lab.md)。所有实验都使用本机临时镜像。按分发配置重新构建的 `DiskBridgeVolume` 与第 62 版逐字节相同。
 
 **现阶段保留第 62 版的隐藏策略。** 文稿旁的 `._` 文件可能存有标签、来源记录或应用自己的数据。这里没有自动删除功能。测试没有操作外接 SSD，也没有安装或发布应用。
@@ -127,6 +129,8 @@
 - 测试工具遇到卸载超时时，重新核对当前挂载的私有套接字及挂载位置。只有同一测试卷仍在线才再次请求普通卸载。锁屏期间渐次降低检查频率，最长间隔 15 秒。如果系统卸载请求超时，当前用户解锁后最多补一次普通卸载。延迟退出、超时后已卸载、用户返回和挂载被替换的路径均有回归测试。3 次无界面临时挂载、卸载与独立读回全部通过。
 - Release 的 35 项 CTest 和 AddressSanitizer、UndefinedBehaviorSanitizer 下的 6 项专项测试均通过。普通引擎及单独保护来源的引擎各自完成了 8 组独立工程校验。每组 320 个文件，覆盖 4 种几何布局及空白和预置文件两种状态。两套实验引擎还分别重放并核对了表中的 8 份 PDF。
 
+要重现下列合入前的命令，请使用[第 62 版测试基准](https://github.com/CroissanTTs/DiskBridge/tree/77132adf08726e370b3ca6ab761b3a4eee96e5ab)。从第 63 版起，普通服务已保护来源，复测请用新版的 `ntfs_local_service` 作为首个服务参数、基准的 `ntfs_local_service` 作为第二个服务参数。
+
 按[实验构建说明](appledouble-stream-lab.md)准备测试服务，以下命令仅对新建的普通镜像文件生效，不会自动执行另行授权的 57 次挂载。单独保护来源的测速需要临时目录支持 APFS 克隆，执行两次得出表中的两批记录。合并实验使用 `reference` 和 `prototype` 分别指定前后两个合并实验服务。使用相同的指标输出代码才能比较底层计数。
 
 ```sh
@@ -147,6 +151,8 @@ ctest --test-dir "$out" -R '^local_(appledouble.*|origin.*|cleanup_case)$' --out
 将 `--require-origin` 附在 PDF 脚本的服务路径之后，可把来源丢失设为测试失败。当前实验版在上述两次分步保存中报告 `LIMIT`，清理完成后返回状态码 2。最后一条测速命令需要用合成文件生成的 AppleDouble 样本，大小为 120 到 65,536 字节，含不应收纳的属性。不要使用包含个人元数据的文件。
 
 ## English summary
+
+This page records the pre-integration comparison. [Build 63](direct-63-save.md#english) ships the standalone protection. Companion packing remains experimental.
 
 **Keep the hidden companion files.** All six PDFs at the end of the mounted test had a 4 KiB companion with macOS provenance. Packing saved no space on these files. The separate origin-preservation prototype leaves these files intact. The distribution worker remains byte-identical to build 62.
 

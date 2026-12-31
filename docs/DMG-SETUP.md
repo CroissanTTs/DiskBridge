@@ -1,12 +1,14 @@
-# Disk Bridge 0.4.0（60）拖拽安装、升级与卸载
+# Disk Bridge 0.4.0（63）拖拽安装、升级与卸载
 
 [简体中文](#从访达安装) · [繁體中文](#從-finder-安裝) · [English](#install-from-finder) · [构建与验证](#构建与验证)
 
-[第 60 版预览下载和校验文件](https://github.com/CroissanTTs/DiskBridge/releases/tag/v0.4.0-60)适用于 Apple 芯片 Mac 和 macOS 26.4 或更高版本。仅支持全新安装或从匹配的第 56 版直接升级。第 52 版请先使用[原版卸载包](https://github.com/CroissanTTs/DiskBridge/releases/tag/v0.4.0-52)。首次试用前请独立备份重要文件。
+[第 63 版预览下载和校验文件](https://github.com/CroissanTTs/DiskBridge/releases/tag/v0.4.0-63)适用于 Apple 芯片 Mac 和 macOS 26.4 或更高版本。仅支持全新安装或从匹配的第 60 版直接升级。第 52 版请先使用[原版卸载包](https://github.com/CroissanTTs/DiskBridge/releases/tag/v0.4.0-52)。首次试用前请独立备份重要文件。
 
 ## 从访达安装
 
-**只拖一个应用。** 第 60 版把卷读写程序放进 `Disk Bridge.app`。需要写入时，再单独确认安装小型磁盘服务。系统设置可能仍列出 **DiskBridge Access**。点「在访达中显示」可定位 `/Library/PrivilegedHelperTools/DiskBridge Access`，它是服务文件。若另见带 `.app` 后缀的旧版本，请先核对安装状态。
+**只拖一个应用。** 第 63 版把卷读写程序放进 `Disk Bridge.app`。需要写入时，再单独确认安装小型磁盘服务。系统设置可能仍列出 **DiskBridge Access**。点「在访达中显示」可定位 `/Library/PrivilegedHelperTools/DiskBridge Access`，它是服务文件。若另见带 `.app` 后缀的旧版本，请先核对安装状态。
+
+**提示未能保存时**，先不要关闭原文件。请另存为新文件，重新打开确认修改仍在，再处理旧文件。未知的 NTFS 数据流可能导致覆盖被拒绝。请勿批量删除以 `._` 开头的文件。[第 63 版测试与限制](bench/direct-63-save.md)
 
 **如果已经用 Pearcleaner 移走应用**，可直接从 DMG 打开 Disk Bridge，选择「清理残留…」。不必先重新安装。请阅读[卸载说明](#卸载与残留清理)。
 
@@ -38,7 +40,7 @@ Disk Bridge 会尝试正常卸载所选卷，核验已有写入，修改并读�
 
 **想提前设置**　右键点菜单栏图标，选「管理磁盘服务…」。配置服务本身不需要硬盘。验证权限需要一块符合条件的 NTFS 盘，接好后可选「继续设置磁盘权限…」。APFS、exFAT、其他驱动接管的卷和未通过初筛的盘不触发引导。无需格式化、使用终端或另外打开安装器。
 
-**从第 56 版升级**　先保存文件、安全推出由 Disk Bridge 管理的硬盘，退出旧版并保留原版 DMG。将新版拖入「应用程序」替换旧版，再从「应用程序」打开。右键点菜单栏图标，选「管理磁盘服务… → 更新服务」，也可等下次接入 NTFS 盘时再更新。更新服务并重新挂载后，才能使用卷标改名。这份预览只支持与构建样本完全匹配的第 56 版服务。其他版本应先使用原版工具卸载。遇到不明文件或残留服务时停止覆盖。
+**从第 60 版升级**　先保存文件、安全推出由 Disk Bridge 管理的硬盘，退出旧版并保留原版 DMG。将新版拖入「应用程序」替换旧版，再从「应用程序」打开。右键点菜单栏图标，选「管理磁盘服务… → 更新服务」，也可等下次接入 NTFS 盘时再更新。更新服务并重新挂载后，新版保存保护才会生效。这份预览只支持与构建样本完全匹配的第 60 版服务。其他版本应先使用原版工具卸载。遇到不明文件或残留服务时停止覆盖。
 
 ### 卸载与残留清理
 
@@ -47,16 +49,18 @@ Disk Bridge 会尝试正常卸载所选卷，核验已有写入，修改并读�
 | ![从设置卸载](direct/uninstall-60.png) | ![主程序移走后从 DMG 清理](direct/rescue-60.png) |
 
 1. 保存文件，正常推出 Disk Bridge 接管的所有卷，退出其他正在运行的副本。卸载不会强制推出或删除外接盘文件。
-2. 右键点菜单栏图标，选择「设置」，在底部点 **「彻底卸载 Disk Bridge…」**。若隐藏了图标，从「应用程序」再次打开 Disk Bridge 即可。如果主程序已经移走，直接打开第 60 版 DMG 中的 Disk Bridge，选择 **「清理残留…」**。
+2. 右键点菜单栏图标，选择「设置」，在底部点 **「彻底卸载 Disk Bridge…」**。若隐藏了图标，从「应用程序」再次打开 Disk Bridge 即可。如果主程序已经移走，直接打开第 63 版 DMG 中的 Disk Bridge，选择 **「清理残留…」**。
 3. 核对说明，决定是否同时将已完成的恢复记录移到废纸篓。默认保留。目录中只要有未完成、被占用或无法识别的记录，就会保留整个目录。确认卸载后，如 macOS 请求管理员授权，请确认移除已核对的服务。未配置过服务时可跳过这次授权。
 4. 查看结果。程序检查服务、配对记录、收据和当前账户的登录项，移除自己添加的失效边栏条目，清除本账户偏好设置，将专用缓存和已核对的主程序移到废纸篓。其他账户的偏好和手动添加的收藏保留。遇到无法确认的项目时，请先看提示，勿手动删除同名文件。
 5. 点击「查看完全磁盘访问权限」。若仍列有 DiskBridge Access，请手动关闭或移除它。用 DMG 补救后也可核对「通用 → 登录项与扩展」。系统权限记录可能在软件移除后仍然显示。Disk Bridge 不会替你修改隐私设置。
 
-「管理磁盘服务… → 卸载服务…」会保留应用和个人设置。DMG 可清理本版和匹配的第 56 版服务，也可识别一部分只剩服务程序的历史安装。服务文件、收据或配对信息不匹配时会停止，保留原件和恢复日志。
+「管理磁盘服务… → 卸载服务…」会保留应用和个人设置。DMG 可清理本版和匹配的第 60 版服务，也可识别一部分只剩服务程序的历史安装。服务文件、收据或配对信息不匹配时会停止，保留原件和恢复日志。
 
 ## 從 Finder 安裝
 
-**只需拖曳一個 App。** 第 60 版將卷宗讀寫程式放進 `Disk Bridge.app`。需要寫入時，再確認安裝小型磁碟服務。系統設定仍可能列出 **DiskBridge Access**。按「在 Finder 中顯示」可找到服務檔案 `/Library/PrivilegedHelperTools/DiskBridge Access`。若另見帶 `.app` 副檔名的舊版，請先核對安裝狀態。
+**只需拖曳一個 App。** 第 63 版將卷宗讀寫程式放進 `Disk Bridge.app`。需要寫入時，再確認安裝小型磁碟服務。系統設定仍可能列出 **DiskBridge Access**。按「在 Finder 中顯示」可找到服務檔案 `/Library/PrivilegedHelperTools/DiskBridge Access`。若另見帶 `.app` 副檔名的舊版，請先核對安裝狀態。
+
+**若無法儲存**，請先保留開啟中的文件，另存新檔並重新開啟，確認修改仍在。未知的 NTFS 資料流可能會導致覆寫遭拒。請勿批次刪除以 `._` 開頭的檔案。[第 63 版測試與限制](bench/direct-63-save.md)
 
 **若已用 Pearcleaner 移走 App**，可直接從 DMG 打開 Disk Bridge，選「清理殘留⋯」。不用先重新安裝。請參閱[移除說明](#移除與清理殘留)。
 
@@ -74,7 +78,7 @@ Disk Bridge 會嘗試正常卸載所選卷宗、驗證先前寫入的資料、�
 
 映像檔右側的示意圖和[原始碼網址](https://github.com/CroissanTTs/DiskBridge)僅供參考。
 
-升級前請儲存檔案、安全退出受管理的磁碟並結束舊版。保留原版 DMG。此映像檔只支援更新相符的第 56 版服務，其他版本請先使用對應工具移除。替換並開啟新版後，在選單列圖示按右鍵，選「管理磁碟服務⋯ → 更新服務」，也可等下次接上 NTFS 磁碟時再更新。更新服務並重新掛載後，才能使用卷宗重新命名功能。第 52 版請先使用[原版移除工具](https://github.com/CroissanTTs/DiskBridge/releases/tag/v0.4.0-52)。
+升級前請儲存檔案、安全退出受管理的磁碟並結束舊版。保留原版 DMG。此映像檔只支援更新相符的第 60 版服務，其他版本請先使用對應工具移除。替換並開啟新版後，在選單列圖示按右鍵，選「管理磁碟服務⋯ → 更新服務」，也可等下次接上 NTFS 磁碟時再更新。更新服務並重新掛載後，新版儲存保護才會生效。第 52 版請先使用[原版移除工具](https://github.com/CroissanTTs/DiskBridge/releases/tag/v0.4.0-52)。
 
 1. **拖曳安裝。** 打開 DMG，將 Disk Bridge 拖到「應用程式」。
 2. **從「應用程式」打開 Disk Bridge。** 保留 Finder 視窗。嘗試開啟後，「隱私權與安全性」才可能顯示阻擋記錄。正常開啟即可退出映像檔，略過第三步。
@@ -95,16 +99,18 @@ Disk Bridge 會嘗試正常卸載所選卷宗、驗證先前寫入的資料、�
 | ![從設定移除](direct/zh-Hant/uninstall-60.png) | ![移走 App 後從 DMG 清理](direct/zh-Hant/rescue-60.png) |
 
 1. 儲存檔案，安全退出所有由 Disk Bridge 接管的卷宗，結束其他執行中的副本。不會強制退出或刪除外接磁碟檔案。
-2. 在選單列圖像按右鍵，選「設定 → 完整移除 Disk Bridge⋯」。若已隱藏圖像，可從「應用程式」再次打開 App。若已移走 App，直接打開第 60 版 DMG 內的 Disk Bridge，選「清理殘留⋯」。
+2. 在選單列圖像按右鍵，選「設定 → 完整移除 Disk Bridge⋯」。若已隱藏圖像，可從「應用程式」再次打開 App。若已移走 App，直接打開第 63 版 DMG 內的 Disk Bridge，選「清理殘留⋯」。
 3. 復原記錄預設保留。勾選清理後，若有未完成、使用中或無法識別的記錄，仍會保留整個目錄。確認後，依 macOS 提示授權移除服務。未設定服務時無須管理者授權。
 4. 查看結果。系統服務會對此 Mac 的所有使用者停用。程式檢查服務、配對記錄、收據及目前帳號的登入項目，清除自己加入的失效側邊欄項目與個人設定，將專用快取與已核對的 App 移到垃圾桶。其他帳號的偏好設定與手動收藏保留。遇到無法核對的項目，請保留原件。
 5. 按「查看完全取用磁碟」，若仍列出 DiskBridge Access，請自行關閉或移除。從 DMG 清理後也可檢查「一般 → 登入項目與延伸功能」。系統可能保留權限記錄。
 
-「管理磁碟服務⋯ → 移除服務⋯」會保留 App 和個人設定。DMG 支援清理本版與相符的第 56 版服務，以及只剩已知服務程式的部分舊版。檔案、收據或配對記錄不符就會停止。
+「管理磁碟服務⋯ → 移除服務⋯」會保留 App 和個人設定。DMG 支援清理本版與相符的第 60 版服務，以及只剩已知服務程式的部分舊版。檔案、收據或配對記錄不符就會停止。
 
 ## Install from Finder
 
-**Drag one app.** Build 60 includes the volume worker inside `Disk Bridge.app`. Writing requires a separate, administrator-approved system service. System Settings may still list **DiskBridge Access**. Use **Show in Finder** to locate the service file at `/Library/PrivilegedHelperTools/DiskBridge Access`. If you see an older copy ending in `.app`, check the service status first.
+**Drag one app.** Build 63 includes the volume worker inside `Disk Bridge.app`. Writing requires a separate, administrator-approved system service. System Settings may still list **DiskBridge Access**. Use **Show in Finder** to locate the service file at `/Library/PrivilegedHelperTools/DiskBridge Access`. If you see an older copy ending in `.app`, check the service status first.
+
+**If saving fails**, keep the document open, save under a new name and reopen the copy to confirm your edits. An unknown NTFS stream can prevent replacement. Keep the `._` files alongside the originals. [Build 63 tests and limits](bench/direct-63-save.md#english)
 
 **Already moved the app to the Trash?** Open Disk Bridge directly from the DMG and choose **Clean Up…**. You can [remove known leftovers](#uninstall-or-clean-up) without reinstalling.
 
@@ -122,7 +128,7 @@ Disk Bridge requests a normal unmount of the selected volume, verifies previous 
 
 The settings illustration and [source address](https://github.com/CroissanTTs/DiskBridge) on the right are for reference.
 
-Before upgrading, save your work, safely eject managed drives and quit Disk Bridge. Keep the original DMG. This image can update the matching build 56 service. Use the original removal tool for other versions before copying. After replacing and opening the app, right-click the menu bar icon and choose **Manage Disk Service… → Update Service**, or wait for the prompt when you next connect an NTFS drive. Volume renaming becomes available after the service update and remount. For build 52, use its [original removal package](https://github.com/CroissanTTs/DiskBridge/releases/tag/v0.4.0-52) first.
+Before upgrading, save your work, safely eject managed drives and quit Disk Bridge. Keep the original DMG. This image can update the matching build 60 service. Use the original removal tool for other versions before copying. After replacing and opening the app, right-click the menu bar icon and choose **Manage Disk Service… → Update Service**, or wait for the prompt when you next connect an NTFS drive. The new save protection takes effect after the service update and remount. For build 52, use its [original removal package](https://github.com/CroissanTTs/DiskBridge/releases/tag/v0.4.0-52) first.
 
 1. **Drag to install.** Open the DMG and drag Disk Bridge to Applications.
 2. **Open Disk Bridge from Applications.** Keep the Finder window open. macOS can show a blocked app in Privacy & Security only after a launch attempt. If the app opens normally, eject the DMG and skip step 3.
@@ -143,12 +149,12 @@ Before upgrading, save your work, safely eject managed drives and quit Disk Brid
 | ![Uninstall from Settings](direct/en/uninstall-60.png) | ![Clean up from the DMG after removing the app](direct/en/rescue-60.png) |
 
 1. Save your work, eject all volumes managed by Disk Bridge and quit any other copies. Removal never forces an eject or deletes files from your external drives.
-2. Right-click the menu bar icon and choose **Settings → Uninstall Disk Bridge…** at the bottom. If the icon is hidden, reopen the app from Applications. If you already removed the app, open Disk Bridge directly from the build 60 DMG and choose **Clean Up…**.
+2. Right-click the menu bar icon and choose **Settings → Uninstall Disk Bridge…** at the bottom. If the icon is hidden, reopen the app from Applications. If you already removed the app, open Disk Bridge directly from the build 63 DMG and choose **Clean Up…**.
 3. Review the changes. Recovery records stay by default. If you choose to move completed records to the Trash, any pending, locked or unknown entry protects the entire folder. Confirm removal and approve the macOS administrator prompt if a service is installed.
 4. Review the result. The service is removed for all accounts. Disk Bridge checks the service, pairing, receipt and your login item, removes its own stale sidebar entries, clears your preferences and moves the app and its cache to the Trash. Other users’ preferences and manual pins stay intact. Keep any unrecognized files for review.
 5. Choose **Review Full Disk Access**. If DiskBridge Access is still listed, turn it off or remove it. After cleanup from the DMG, also check **General → Login Items & Extensions**. macOS can retain permission records. [Apple’s privacy settings guide](https://support.apple.com/guide/mac-help/change-privacy-security-settings-on-mac-mchl211c911f/mac)
 
-**Manage Disk Service… → Remove Service…** keeps the app and preferences. The DMG recognizes the matching build 60 and 56 services and some older installations where only the known service executable or bundle remains. Mismatched files, receipts and pairing data stop cleanup.
+**Manage Disk Service… → Remove Service…** keeps the app and preferences. The DMG recognizes the matching build 63 and 60 services and some older installations where only the known service executable or bundle remains. Mismatched files, receipts and pairing data stop cleanup.
 
 ## 构建与验证
 
@@ -166,16 +172,18 @@ Before upgrading, save your work, safely eject managed drives and quit Disk Brid
 
 [第 60 版验证记录](bench/direct-60-uninstall.md)列出卸载与 DMG 清理测试、旧版样本和还需实机复核的项目。
 
-在仓库根目录执行以下命令。布局工具只在构建时使用。下载[第 56 版原始 DMG](https://github.com/CroissanTTs/DiskBridge/releases/tag/v0.4.0-56) 放到 `dist/` 下，核对 SHA-256 为 `14916c25ab682234a4be23cfc2dd07557caaaa8047ddcb9d2fb21c836e482d6a`。全新安装专用包可在构建和验证命令中都去掉 `--upgrade-from` 和对应路径。
+[第 63 版验证记录](bench/direct-63-save.md)涵盖文稿替换、来源标记、合成镜像测试和从公开第 60 版升级的模拟验证。图中卸载流程沿用第 60 版。
+
+在仓库根目录执行以下命令。布局工具只在构建时使用。下载[第 60 版原始 DMG](https://github.com/CroissanTTs/DiskBridge/releases/tag/v0.4.0-60) 放到 `dist/` 下，核对 SHA-256 为 `e3e1c07a965474758c7fa3de209ed71aaadda645874ea83c98d7a4174fbb41d1`。全新安装专用包可在构建和验证命令中都去掉 `--upgrade-from` 和对应路径。
 
 ```sh
 python3 -m venv .work/dmg-env
 .work/dmg-env/bin/python -m pip install --require-hashes -r tools/requirements-dmg.txt
-.work/dmg-env/bin/python -B tools/direct.py --dmg --upgrade-from dist/DiskBridge-0.4.0-56-mac-arm64-ThreeStep.dmg
-.work/dmg-env/bin/python -B tools/test_dmg_setup.py --image dist/DiskBridge-0.4.0-60-mac-arm64-ThreeStep.dmg --upgrade-from dist/DiskBridge-0.4.0-56-mac-arm64-ThreeStep.dmg --orphan-from dist/DiskBridge-0.4.0-56-mac-arm64-ThreeStep.dmg
+.work/dmg-env/bin/python -B tools/direct.py --dmg --upgrade-from dist/DiskBridge-0.4.0-60-mac-arm64-ThreeStep.dmg
+.work/dmg-env/bin/python -B tools/test_dmg_setup.py --image dist/DiskBridge-0.4.0-63-mac-arm64-ThreeStep.dmg --upgrade-from dist/DiskBridge-0.4.0-60-mac-arm64-ThreeStep.dmg
 python3 -B tools/test_direct_setup.py
 .work/dmg-env/bin/python -B tools/test_uninstall_trash.py
-(cd dist && shasum -a 256 -c DiskBridge-0.4.0-60-mac-arm64-ThreeStep.dmg.sha256)
+(cd dist && shasum -a 256 -c DiskBridge-0.4.0-63-mac-arm64-ThreeStep.dmg.sha256)
 ```
 
 每份 DMG 最多直接升级一个旧版本。可重复传入 `--orphan-from`，在临时目录检测已核对的历史服务样本。若要为 GitHub 第 52 版单独构建升级镜像，应在两条命令中都指定原版 `DiskBridge-0.4.0-52-mac-arm64.pkg`，并先核对其 SHA-256 为 `ef012fa77875e5fc0371336eb7f5b3fe87cf09e009f24bdbb02a20309d1eb77a`。各构建使用相同输出文件名，保存好已经分发的原始镜像和清单。`--verify-only` 在临时目录构建和核对，不输出镜像。上述测试只挂载本地测试镜像、读取本机安装状态，并在临时目录模拟授权、文件替换和服务注册。测试不会请求管理员权限、注册真实服务或接管外接盘。

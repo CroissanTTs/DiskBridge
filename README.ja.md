@@ -4,9 +4,11 @@
 
 **Mac の Finder で外付け NTFS ドライブのファイルを直接編集し、元の場所に保存できます。** 初回設定後は、ドライブを接続すると Disk Bridge が自動でチェックします。条件を満たしたボリュームはルートから開けます。ドライブごとの選択やターミナル操作は不要です。
 
-[**ビルド 60 プレビュー · DMG**](https://github.com/CroissanTTs/DiskBridge/releases/tag/v0.4.0-60) · [インストールと削除の手順（英語）](https://github.com/CroissanTTs/DiskBridge/blob/v0.4.0-60/docs/DMG-SETUP.md#install-from-finder)
+[**ビルド 63 プレビュー · DMG**](https://github.com/CroissanTTs/DiskBridge/releases/tag/v0.4.0-63) · [インストールと削除の手順（英語）](https://github.com/CroissanTTs/DiskBridge/blob/v0.4.0-63/docs/DMG-SETUP.md#install-from-finder) · [保存テスト（英語）](https://github.com/CroissanTTs/DiskBridge/blob/v0.4.0-63/docs/bench/direct-63-save.md#english)
 
-アプリは「設定」から削除できます。アプリを先に削除した場合は、DMG から既知の残存ファイルを確認できます。新規インストールと対象のビルド 56 からの更新に対応しています。ビルド 52 は専用のアンインストーラで先に削除してください。このプレビュー版は Apple の公証を受けていません。
+「プレビュー」で PDF に注釈を付けた後、保存できない場合がある問題を修正しました。認識した Mac の付随ファイルは Windows で既定では非表示になります。直接置き換える際に、対応する Windows のダウンロード元情報を保持します。保存できない場合は書類を閉じず、別名で保存してください。
+
+Disk Bridge を「アプリケーション」にドラッグします。新規インストールと対象のビルド 60 からの更新に対応しています。更新後はディスクサービスも更新してください。ビルド 52 は専用のアンインストーラで先に削除してください。このプレビュー版は Apple の公証を受けていません。
 
 ### 安定版 · ビルド 52
 

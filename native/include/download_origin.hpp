@@ -2,8 +2,8 @@
 #pragma once
 #include "writer.hpp"
 
-// Shared only by the disposable image services. This policy never creates,
-// reads or moves any AppleDouble stream.
+// Direct replacement preserves supported NTFS streams in the same transaction
+// as the new file. AppleDouble companions stay separate.
 namespace db::download {
 inline constexpr U64 limit=65536;
 inline bool plain(const Record& r) {

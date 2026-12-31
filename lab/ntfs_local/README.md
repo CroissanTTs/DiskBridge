@@ -14,7 +14,7 @@
 
 [配套文件与 NTFS 命名数据流实验](../../docs/bench/appledouble-stream-lab.md)另建测试引擎，比较隐藏和合并两种方式。测试覆盖 Finder 标签、Windows 来源标记、文件替换、空间不足与中断恢复。仅 `ntfs_metadata_service` 在一次性镜像内启用合并。常规服务和分发构建保持第 62 版的隐藏策略。
 
-[PDF 保存与性能复测](../../docs/bench/appledouble-save-lab.md)区分了直接挂载后的应用操作和不挂载的请求重放。`ntfs_origin_service` 单独验证直接替换时的 Windows 来源保护，保留实体配套文件，不启用合并。仅测试构建提供该目标。`local_origin` 检查旧版 Mac 属性、来源冲突与未知流，`local_origin_mixed` 检查两份数据同时存在时中断恢复的结果。
+[PDF 保存与性能复测](../../docs/bench/appledouble-save-lab.md)区分了直接挂载后的应用操作和不挂载的请求重放。[第 63 版](../../docs/bench/direct-63-save.md)起，`ntfs_local_service` 使用与分发版相同的普通引擎，直接替换时核对 Windows 来源流。配套文件保持独立，不启用合并。`local_origin` 检查旧版 Mac 属性、来源冲突与未知流，`local_origin_mixed` 检查两份数据同时存在时中断恢复的结果。
 
 可选的 [PDF 测试](appledouble_document.py)通过 AppKit 和 PDFKit 制作两次批注，随后在一次性镜像中重放保存请求。它不接收用户文档，不挂载磁盘，不打开窗口。测试结束时请单独检查 `LIMIT` 行。加上 `--require-origin` 后，已知的分步保存丢失来源标记会导致退出码 2。常规 CTest 不会自动申请网络宗卷授权。
 

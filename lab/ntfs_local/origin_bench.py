@@ -78,7 +78,7 @@ def measure(source, server, expected):
 
 if __name__ == "__main__":
     if len(sys.argv) != 3 or "DBPROOF_STORAGE_ROOT" in os.environ:
-        raise SystemExit("Use origin_bench.py ntfs_origin_service ntfs_local_service on local temporary storage")
+        raise SystemExit("Use origin_bench.py ntfs_local_service build62_reference on local temporary storage")
     candidate, reference = (Path(arg).resolve(strict=True) for arg in sys.argv[1:])
     assert candidate.is_file() and reference.is_file() and not candidate.samefile(reference)
     writer = csv.writer(sys.stdout, lineterminator="\n")

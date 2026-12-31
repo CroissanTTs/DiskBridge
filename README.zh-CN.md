@@ -4,9 +4,11 @@
 
 **在 Mac 的访达中直接打开、编辑和保存外接 NTFS 硬盘上的文件。** 首次设置后，盘桥会自动检查新接入的硬盘。通过检查就能从卷的根目录使用原来的文件夹，无需逐盘选择或打开终端。
 
-[**第 60 版预览 · 下载 DMG**](https://github.com/CroissanTTs/DiskBridge/releases/tag/v0.4.0-60) · [安装和卸载图解](https://github.com/CroissanTTs/DiskBridge/blob/v0.4.0-60/docs/DMG-SETUP.md#从访达安装)
+[**第 63 版预览 · 下载 DMG**](https://github.com/CroissanTTs/DiskBridge/releases/tag/v0.4.0-63) · [安装和卸载图解](https://github.com/CroissanTTs/DiskBridge/blob/v0.4.0-63/docs/DMG-SETUP.md#从访达安装) · [保存测试](https://github.com/CroissanTTs/DiskBridge/blob/v0.4.0-63/docs/bench/direct-63-save.md)
 
-只拖入一个应用。设置底部可以彻底卸载，主程序已移走时也可以从 DMG 清理已知残留。仅支持全新安装或从匹配的第 56 版直接升级。第 52 版请先使用原版卸载包。预览版未经 Apple 公证。
+第 63 版修复了「预览」批注 PDF 后可能无法保存的问题。Windows 默认隐藏已识别的 Mac 配套文件。直接覆盖会保留受支持的 Windows 来源标记。若提示未能保存，请保持文档打开，换个名字另存。
+
+把 Disk Bridge 拖到「应用程序」。支持全新安装或从匹配的第 60 版直接升级，替换应用后需更新磁盘服务。第 52 版请先使用原版卸载包。此预览版未经 Apple 公证。
 
 ### 稳定版 · 第 52 版
 
