@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: MIT
 #include "writer.hpp"
+#ifdef DISKBRIDGE_ORIGIN_LAB
+#include "download_origin.hpp"
+#endif
 #include <set>
 namespace db {
 namespace {
@@ -89,7 +92,7 @@ void Writer::setXattr(U64 ref,std::string_view key,std::optional<Bytes> bytes,un
                 mappedWrite(tx,view.g,stream,0,blob);
             }
         }
-        touch(item,false);
+        touch(item,Touch::xattr);
         save(item);
     });
 }
@@ -218,6 +221,10 @@ void Writer::move(U64 parent,std::u16string_view oldName,U64 ref,U64 destination
             auto victim=view.open(replace);
             check(view.belongs(victim,destination,it->name()),ESTALE,"target parent mismatch");
             check(item.directory()==victim.directory(),victim.directory()?EISDIR:ENOTDIR,"target type differs");
+#ifdef DISKBRIDGE_ORIGIN_LAB
+            download::preserveStreams(view,item,victim,!oldName.starts_with(u"._") &&
+                                      !newName.starts_with(u"._"));
+#endif
             retire(victim);
             if(victim.links()==2) {
                 auto paired=std::find_if(to.begin(),to.end(),[&](auto& e){
@@ -243,7 +250,7 @@ void Writer::move(U64 parent,std::u16string_view oldName,U64 ref,U64 destination
             item.insert(newResident(filename,{},std::move(dos)));
             put16(item.prefix,18,2);
         }
-        touch(item,false);
+        touch(item,Touch::rename);
         save(item);
         for(auto& a:item.attrs)if(a.type==filename)to.push_back({ref,a.value});
         if(!sameParent) {

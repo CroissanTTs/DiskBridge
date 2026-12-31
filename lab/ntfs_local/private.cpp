@@ -1,6 +1,10 @@
 // SPDX-License-Identifier: MIT
 #include "local_export.hpp"
 
+#ifdef DISKBRIDGE_METADATA_LAB
+void enableImageMetadata(DBVolume*);
+#endif
+
 // The supplied image is restricted to this harness. Refuse special files, symlinks,
 // hardlinks, other users, alternate sizes, arbitrary names, and non-private parents.
 struct Image : LocalExport {
@@ -54,6 +58,9 @@ struct Image : LocalExport {
         int err = db_mount(&dev, token, readOnly ? nullptr : base, 4, &v);
         if (err) throw std::runtime_error(std::string("NTFS admission refused: ") + strerror(err));
         require(!db_state(v, &info) && bool(info.writable) != readOnly, "read-only session");
+#ifdef DISKBRIDGE_METADATA_LAB
+        enableImageMetadata(v);
+#endif
         if (mode == "subtree") {
             DBEntry folder{};
             char found[512]{};

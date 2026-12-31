@@ -2,10 +2,13 @@
 
 import errno
 import os
+import plistlib
+import subprocess
 import time
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
+import check
 from live import prep, remove_fixture
 
 
@@ -91,8 +94,83 @@ def replaced():
             remove_fixture(root)
 
 
+def delayed_unmount(fallback, substituted=False, resumed=False, replaced_on_wake=False):
+    """Simulate a pending privacy prompt blocking a regular unmount. No real mount."""
+    root = prep()
+    (root / "Test").mkdir()
+    server = MagicMock()
+    server.stdout.readline.return_value = "ready\n"
+    server.stdout.read.return_value = "closed"
+    server.poll.return_value = None
+    server.returncode = 0
+    commands, waits = [], []
+    attached = True
+
+    awake = False
+
+    def listing(program, *args):
+        nonlocal awake
+        if program == "/usr/sbin/ioreg":
+            awake = resumed and len(waits) >= 5
+            assert not server.stdin.close.called
+            return plistlib.dumps([{"IOConsoleUsers": [
+                {"kCGSSessionUserIDKey": os.getuid() + 1, "kCGSSessionOnConsoleKey": True},
+                {"kCGSSessionUserIDKey": os.getuid(), "kCGSSessionOnConsoleKey": True,
+                 "CGSSessionScreenIsLocked": not awake},
+            ]}])
+        assert program == "/sbin/mount"
+        changed = (substituted and commands) or (replaced_on_wake and awake)
+        socket = root / ("other" if changed else "svc")
+        line = f"<{socket}>:/DBProof on {root}/Test (nfs, nodev, noexec, nosuid, nobrowse)"
+        return line.encode() if attached else b""
+
+    def unmount(command, timeout):
+        nonlocal attached
+        assert command[-1] == root / "Test" and not server.stdin.close.called
+        assert "-f" not in command and "force" not in command
+        commands.append(command[0])
+        if len(commands) == 1:
+            attached = fallback
+        if len(commands) == 3:
+            assert awake and not replaced_on_wake and command[:2] == ["/usr/sbin/diskutil", "unmount"]
+            attached = False
+            return subprocess.CompletedProcess(command, 0)
+        raise subprocess.TimeoutExpired(command, timeout)
+
+    def detach(delay):
+        nonlocal attached
+        assert attached and not server.stdin.close.called
+        waits.append(delay)
+        assert len(waits) <= 7
+        attached = len(waits) < 7
+
+    try:
+        with patch.object(check, "run", listing), patch("select.select", return_value=([1], [], [])), \
+                patch.object(subprocess, "Popen", return_value=server), \
+                patch.object(subprocess, "run", unmount), patch.object(time, "sleep", detach):
+            with check.session(root, "mount"):
+                pass
+        expected = ["/sbin/umount"] + (["/usr/sbin/diskutil"] if fallback and not substituted else [])
+        if resumed and not replaced_on_wake:
+            expected.append("/usr/sbin/diskutil")
+        assert commands == expected, (commands, expected)
+        assert bool(waits) == (fallback and not substituted)
+        if waits:
+            assert waits == ([1, 2, 4, 8, 15] if resumed else [1, 2, 4, 8, 15, 15, 15]), waits
+        server.stdin.close.assert_called_once()
+        server.wait.assert_called_once()
+        print("PASS unmount timeout, fallback", fallback, "changed export", substituted)
+    finally:
+        remove_fixture(root)
+
+
 if __name__ == "__main__":
     attempt()
     delayed(False)
     delayed(True)
     replaced()
+    delayed_unmount(False)
+    delayed_unmount(True)
+    delayed_unmount(True, substituted=True)
+    delayed_unmount(True, resumed=True)
+    delayed_unmount(True, resumed=True, replaced_on_wake=True)

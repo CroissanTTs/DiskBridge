@@ -1,6 +1,67 @@
 // SPDX-License-Identifier: MIT
 #include "writer.hpp"
+#ifdef DISKBRIDGE_METADATA_LAB
+#include "appledouble.hpp"
+#endif
 namespace db {
+namespace {
+constexpr std::u16string_view storeName=u".DS_Store", storeSidecar=u"._.DS_Store";
+bool finderStore(std::u16string_view name) {
+    return name==storeName || name==storeSidecar;
+}
+
+// AppleDouble v2 (RFC 1740, appendices A and B). Only inspect the header and
+// standard entry descriptors. A dot-underscore name or file size alone tells
+// us nothing about whether the file holds Mac metadata.
+bool appleDouble(const Inspector& fs,const Attribute& data,View prefix) {
+    constexpr unsigned header=26,descriptor=12,maxEntries=14; // Standard IDs 2..15.
+    const auto size=data.size();
+    if(size<header+descriptor || (data.external && data.valid<size))return false;
+    std::array<std::uint8_t,header+descriptor*maxEntries> buf;
+    const auto wanted=std::min<U64>(buf.size(),size);
+    if(prefix.size()<wanted){
+        // Split writes and renames need the current transactional view.
+        fs.range(data,0,Out(buf).first(wanted));
+        prefix=View(buf).first(wanted);
+    }
+    auto be32=[&](unsigned at)->U64{
+        return U64(prefix[at])<<24 | U64(prefix[at+1])<<16 |
+               U64(prefix[at+2])<<8 | prefix[at+3];
+    };
+    if(be32(0)!=0x00051607 || be32(4)!=0x00020000)return false;
+    const unsigned count=unsigned(prefix[24])*256+prefix[25];
+    const unsigned start=header+count*descriptor;
+    if(!count || count>maxEntries || start>size)return false;
+    unsigned seen=0;
+    bool metadata=false;
+    for(unsigned pos=header;pos<start;pos+=descriptor){
+        const auto id=be32(pos),off=be32(pos+4),len=be32(pos+8);
+        // A data fork (ID 1) belongs to AppleSingle, never to AppleDouble.
+        if(id<2 || id>15 || id==7 || (seen&(1u<<id)))return false;
+        seen|=1u<<id;
+        if(off<start || !within(size,off,len) || (id==9 && len<32))return false;
+        if(len && (id==2 || id==9))metadata=true;
+        for(unsigned other=header;len && other<pos;other+=descriptor){
+            const auto base=be32(other+4),bytes=be32(other+8);
+            if(bytes && off<base+bytes && base<off+len)return false;
+        }
+    }
+    return metadata;
+}
+
+// Use the long name after any rename. Never interpret a DOS alias as metadata.
+bool finderMetadata(const Inspector& fs,const Record& file,View prefix) {
+    for(const auto& a:file.attrs)if(a.type==filename && read8(a.value,65)!=2){
+        const auto n=read8(a.value,64);
+        if(n<3 || read16(a.value,66)!=u'.')return false;
+        if((n==storeName.size() || n==storeSidecar.size()) &&
+           finderStore(readName(a.value,66,n)))return true;
+        return read16(a.value,68)==u'_' && appleDouble(fs,file.need(dataType),prefix);
+    }
+    return false;
+}
+}
+
 Writer::Writer(Media& disk,Witness& log):journal(log),tx(disk,log),view(tx),pool(tx,view,audit(view,log.ownsDirty())),
     rootID(view.slot(5).reference()) {}
 
@@ -298,13 +359,20 @@ void Writer::addSecurity(Record& child,const Record& parent) {
     }
 }
 
-void Writer::touch(Record& item,bool dataChanged) {
+void Writer::touch(Record& item,Touch reason,View writtenPrefix) {
     auto& standard=item.need(si);
     auto info=standard.value;
     auto now=fileTimeNow();
     put64(info,16,now);
-    if(dataChanged)put64(info,8,now);
-    if(!item.directory() && dataChanged)put32(info,32,read32(info,32)|32u);
+    if(reason==Touch::content)put64(info,8,now);
+    // Content writes and renames also publish the flags in the parent index.
+    // A standalone extended attribute edit leaves that index untouched.
+    if(!item.directory() && reason!=Touch::xattr){
+        unsigned flags=read32(info,32);
+        if(reason==Touch::content)flags|=32u;
+        if(!(flags&2u) && finderMetadata(view,item,writtenPrefix))flags|=2u;
+        put32(info,32,flags);
+    }
     standard.setValue(std::move(info));
     if(!item.directory())for(auto& attr:item.attrs)if(attr.type==filename){
         auto key=attr.value;
@@ -362,7 +430,13 @@ void Writer::updateKey(const Record& child,View key,KeyHint& hint) {
     patch(page);
     mappedWrite(tx,view.g,allocation,hint.page,protect(page));
 }
+#ifdef DISKBRIDGE_METADATA_LAB
+U64 Writer::create(U64 parentRef,std::u16string_view name,bool folder,const FileChanges& attrs,
+                   U64* companionOwner) {
+    U64 document=0;
+#else
 U64 Writer::create(U64 parentRef,std::u16string_view name,bool folder,const FileChanges& attrs) {
+#endif
     checkName(name);
     U64 created=0;
     edit([&]{
@@ -371,12 +445,21 @@ U64 Writer::create(U64 parentRef,std::u16string_view name,bool folder,const File
         directory(parent);
         auto entries=view.directory(parent);
         for(auto& e:entries)check(view.compare(e.name(),name)!=0,EEXIST,"name conflict");
+#ifdef DISKBRIDGE_METADATA_LAB
+        // The current transaction already has a checked, complete directory.
+        // Resolve the owner here, before allocating or changing any keys.
+        if(companionOwner){
+            auto probe=AppleDouble::lookup(view,parent,entries,name);
+            check(!probe.projected,EEXIST,"Mac metadata exists");
+            document=probe.document;
+        }
+#endif
         auto item=reserve(folder);
         auto now=fileTimeNow();
         Bytes info(48),key(66+name.size()*2);
         for(U64 i=0;i<4;++i){put64(info,i*8,now);put64(key,8+i*8,now);}
-        // Only this root-level macOS service directory is hidden by default.
-        unsigned hidden=folder && parentRef==rootID && name==u".fseventsd"?2u:0u;
+        const bool hide=folder ? parentRef==rootID && name==u".fseventsd" : finderStore(name);
+        const unsigned hidden=hide?2u:0u;
         put32(info,32,0x20u|hidden);
         put64(key,0,parentRef);
         put32(key,56,(folder?0x10000000u:0x20u)|hidden);
@@ -395,6 +478,9 @@ U64 Writer::create(U64 parentRef,std::u16string_view name,bool folder,const File
         touch(parent);save(parent);
         apply(item,attrs);
     });
+#ifdef DISKBRIDGE_METADATA_LAB
+    if(companionOwner)*companionOwner=document;
+#endif
     return created;
 }
 
@@ -488,6 +574,11 @@ bool Writer::redirect(Record& item,U64 offset,View input) {
 void Writer::changeData(Record& item,U64 offset,View input,U64 size) {
     auto& g=view.g;
     auto& a=item.need(dataType);
+    auto publish=[&](bool growing=false){
+        touch(item,Touch::content,offset==0?input:View{});
+        save(item,growing);
+        updateParent(item);
+    };
     check(size<=mul(g.cluster,g.blocks) && size<=INT64_MAX,EFBIG,"unsupported file length");
     if(size<=384) {
         Bytes bytes(size);
@@ -500,12 +591,12 @@ void Writer::changeData(Record& item,U64 offset,View input,U64 size) {
         try{(void)item.wire(g);}catch(const Fault& f){if(f.number!=ENOSPC)throw;fits=false;}
         if(fits) {
             if(prev.external)pool.give(prev.runs);
-            touch(item);save(item);updateParent(item);return;
+            publish();return;
         }
         a=std::move(prev);
     }
     if(!input.empty() && size==a.size() && redirect(item,offset,input)){
-        touch(item);save(item);updateParent(item);return;
+        publish();return;
     }
     auto old=std::min(size,a.external?a.valid:a.size());
     auto visible=input.empty()?old:std::max(old,offset+input.size());
@@ -544,6 +635,6 @@ void Writer::changeData(Record& item,U64 offset,View input,U64 size) {
         }
         writePart(offset,input);
     }
-    touch(item);save(item,true);updateParent(item);
+    publish(true);
 }
 } // namespace db

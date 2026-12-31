@@ -9,6 +9,52 @@ target_compile_options(ntfs_local_service PRIVATE -Wall -Wextra -Wpedantic -Werr
 
 # CTest does not mount anything or request access to protected folders.
 if(BUILD_TESTING)
+  # Keep the two policies isolated. Neither can reach the production engine.
+  get_target_property(engine_sources bridgefs SOURCES)
+  get_target_property(engine_dir bridgefs SOURCE_DIR)
+  list(TRANSFORM engine_sources PREPEND "${engine_dir}/" REGEX "^[^/]")
+  function(origin_image_service profile)
+    set(engine "bridgefs_${profile}")
+    set(service "ntfs_${profile}_service")
+    add_library(${engine} STATIC ${engine_sources} ${ARGN})
+    target_include_directories(${engine} PUBLIC $<TARGET_PROPERTY:bridgefs,INCLUDE_DIRECTORIES>
+                              PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
+    target_compile_features(${engine} PUBLIC cxx_std_20)
+    target_compile_options(${engine} PRIVATE $<TARGET_PROPERTY:bridgefs,COMPILE_OPTIONS>)
+    target_compile_definitions(${engine} PUBLIC $<TARGET_PROPERTY:bridgefs,INTERFACE_COMPILE_DEFINITIONS>
+                               PRIVATE DISKBRIDGE_ORIGIN_LAB $<TARGET_PROPERTY:bridgefs,COMPILE_DEFINITIONS>)
+    add_executable(${service} private.cpp)
+    target_link_libraries(${service} PRIVATE ${engine})
+    target_compile_options(${service} PRIVATE -Wall -Wextra -Wpedantic -Werror)
+  endfunction()
+
+  origin_image_service(origin)
+  add_test(NAME local_origin
+    COMMAND /usr/bin/python3 -Bu "${CMAKE_CURRENT_SOURCE_DIR}/origin_case.py" $<TARGET_FILE:ntfs_origin_service>)
+  set_tests_properties(local_origin PROPERTIES LABELS "ntfs_local" RUN_SERIAL TRUE TIMEOUT 120)
+
+  find_package(ZLIB 1.2.9 REQUIRED)
+  origin_image_service(metadata appledouble.cpp)
+  target_compile_definitions(bridgefs_metadata PUBLIC DISKBRIDGE_METADATA_LAB)
+  target_link_libraries(bridgefs_metadata PRIVATE ZLIB::ZLIB)
+  add_test(NAME local_appledouble
+    COMMAND /usr/bin/python3 -Bu "${CMAKE_CURRENT_SOURCE_DIR}/appledouble.py" $<TARGET_FILE:ntfs_metadata_service>)
+  set_tests_properties(local_appledouble PROPERTIES LABELS "ntfs_local" RUN_SERIAL TRUE TIMEOUT 150)
+  add_test(NAME local_appledouble_native
+    COMMAND /usr/bin/python3 -Bu "${CMAKE_CURRENT_SOURCE_DIR}/appledouble_native.py"
+            $<TARGET_FILE:ntfs_metadata_service> $<TARGET_FILE:ntfs_local_service>)
+  set_tests_properties(local_appledouble_native PROPERTIES LABELS "ntfs_local" RUN_SERIAL TRUE TIMEOUT 90)
+  add_executable(ntfs_metadata_recovery appledouble_recovery.cpp)
+  target_link_libraries(ntfs_metadata_recovery PRIVATE bridgefs_metadata)
+  target_include_directories(ntfs_metadata_recovery PRIVATE "${PROJECT_SOURCE_DIR}/native/tests")
+  target_compile_options(ntfs_metadata_recovery PRIVATE -Wall -Wextra -Wpedantic -Werror)
+  add_test(NAME local_appledouble_recovery
+    COMMAND /usr/bin/python3 -Bu "${CMAKE_CURRENT_SOURCE_DIR}/appledouble_recovery.py" $<TARGET_FILE:ntfs_metadata_recovery>)
+  set_tests_properties(local_appledouble_recovery PROPERTIES LABELS "ntfs_local" RUN_SERIAL TRUE TIMEOUT 180)
+  add_test(NAME local_origin_mixed
+    COMMAND /usr/bin/python3 -Bu "${CMAKE_CURRENT_SOURCE_DIR}/appledouble_recovery.py"
+            $<TARGET_FILE:ntfs_metadata_recovery> --mixed)
+  set_tests_properties(local_origin_mixed PROPERTIES LABELS "ntfs_local" RUN_SERIAL TRUE TIMEOUT 120)
   add_executable(ntfs_wide_check wide_case.cpp)
   # Read-only 160 GiB sparse fixture, explicit runs only. No mount or device API.
   add_executable(ntfs_wide_engine_check wide_engine_case.cpp)

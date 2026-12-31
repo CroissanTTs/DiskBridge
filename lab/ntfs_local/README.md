@@ -8,6 +8,16 @@
 
 第 57 版扩展了 `local_direct_whole`，覆盖 Windows 系统目录的显示、只读 FinderInfo、目录分页和现有同名文件。实际在访达按卷名打开、单独推出和检查隐藏效果的过程见[第 57 版验证记录](../../docs/bench/direct-57-finder.md)。自动化回归不需要修改访达边栏。
 
+本地开发版还覆盖「预览」保存时回传的文件模式，以及 `.DS_Store` 和 `._.DS_Store` 的 NTFS 隐藏属性。参见[PDF 批注保存与访达元数据验证](../../docs/bench/preview-save-finder-metadata.md)。
+
+第 62 版增加了 [AppleDouble 配套文件验证](../../docs/bench/appledouble-62.md)。同样以 `._` 开头的普通文件和目录应保持原来的可见性。测试同时核对 PDF 内容、配套文件内容和 NTFS 隐藏属性。
+
+[配套文件与 NTFS 命名数据流实验](../../docs/bench/appledouble-stream-lab.md)另建测试引擎，比较隐藏和合并两种方式。测试覆盖 Finder 标签、Windows 来源标记、文件替换、空间不足与中断恢复。仅 `ntfs_metadata_service` 在一次性镜像内启用合并。常规服务和分发构建保持第 62 版的隐藏策略。
+
+[PDF 保存与性能复测](../../docs/bench/appledouble-save-lab.md)区分了直接挂载后的应用操作和不挂载的请求重放。`ntfs_origin_service` 单独验证直接替换时的 Windows 来源保护，保留实体配套文件，不启用合并。仅测试构建提供该目标。`local_origin` 检查旧版 Mac 属性、来源冲突与未知流，`local_origin_mixed` 检查两份数据同时存在时中断恢复的结果。
+
+可选的 [PDF 测试](appledouble_document.py)通过 AppKit 和 PDFKit 制作两次批注，随后在一次性镜像中重放保存请求。它不接收用户文档，不挂载磁盘，不打开窗口。测试结束时请单独检查 `LIMIT` 行。加上 `--require-origin` 后，已知的分步保存丢失来源标记会导致退出码 2。常规 CTest 不会自动申请网络宗卷授权。
+
 ## 运行条件
 
 在 Apple 芯片 Mac 上使用普通用户、Xcode 命令行工具、CMake 和系统 Python 3。验证环境为 macOS 26.5.1。内置盘临时目录至少需 16 GiB 可用空间。按[构建说明](../../docs/BUILD.md)在仓库的 `.runtime/driver/` 下准备 `mkntfs`、`ntfscp`、`ntfscat`、`ntfsls`、`ntfsinfo` 和 `ntfsfix`，只用于独立制作和核验样本。不要以 root 运行或关闭 Python 断言。

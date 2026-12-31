@@ -203,10 +203,19 @@ struct LocalExport {
 #ifdef DISKBRIDGE_DIRECT_TRIAL
         if (onTrialClosed) onTrialClosed();
 #endif
+#if defined(DISKBRIDGE_IMAGE_LAB) && defined(DISKBRIDGE_METADATA_LAB)
+        DBMetrics before{};
+        require(!db_metrics(v, &before), "pre-close metrics");
+#endif
         require(!db_sync(v) && !db_finish(v), "NTFS final sync/verification failed");
 #ifdef DISKBRIDGE_IMAGE_LAB
         DBMetrics m{};
         require(!db_metrics(v, &m), "metrics");
+#ifdef DISKBRIDGE_METADATA_LAB
+        std::cout << "closeReads=" << m.deviceReads - before.deviceReads
+                  << " closeBytes=" << m.deviceReadBytes - before.deviceReadBytes
+                  << " deviceReads=" << m.deviceReads << " deviceBytes=" << m.deviceReadBytes << " ";
+#endif
         std::cout << "readBytes=" << m.readBytes << " writeBytes=" << m.writeBytes
                   << " barriers=" << m.barriers << " ";
 #endif
@@ -217,9 +226,14 @@ static void fileTime(Out& r, u64 t) {
     u64 s = t / 10000000;
     r.i(u32(s < epoch ? 0 : std::min(s - epoch, u64(UINT32_MAX))), u32((t % 10000000) * 100));
 }
-static DBUpdates changes(In& p, u64 ceiling) {
+static DBUpdates changes(In& p, u64 ceiling, const std::function<bool(u32)>& sameMode = {}) {
     DBUpdates h{UINT64_MAX, UINT64_MAX, UINT64_MAX, UINT64_MAX, UINT64_MAX, 0};
-    if (p.flag()) guard((p.i() & ~0777u) == 0, 1);
+    if (p.flag()) {
+        const u32 mode = p.i();
+        // Preview replays st_mode (including S_IFREG) on its safe-save copy.
+        // Only SETATTR can echo an existing mode. CREATE must use bare permissions.
+        guard((mode & ~0777u) == 0 || (sameMode && sameMode(mode)), 1);
+    }
     if (p.flag()) guard(p.i() == getuid(), 1);
     if (p.flag()) guard(p.i() == getgid(), 1);
     if (p.flag()) {
@@ -365,8 +379,11 @@ struct Server {
         check(status);
         return e;
     }
+    static u32 reportedMode(const Entry& e) {
+        return e.directory ? (S_IFDIR | 0700u) : (S_IFREG | (Finder::virtualFile(e.ref) ? 0400u : 0600u));
+    }
     void attrs(Out& r, const Entry& e) {
-        r.i(e.directory ? 2 : 1, e.directory ? 0700 : Finder::virtualFile(e.ref) ? 0400 : 0600,
+        r.i(e.directory ? 2 : 1, reportedMode(e) & 0777u,
             e.directory ? 2 : 1, getuid(), getgid());
         r.q(e.directory ? 512 : e.length);
         r.q(e.directory ? 512 : e.allocated);
@@ -489,7 +506,9 @@ struct Server {
             break;
         }
         case 2: {
-            DBUpdates h = changes(p, maxFile);
+            DBUpdates h = changes(p, maxFile, [&](u32 mode) {
+                return mode == reportedMode(stat(ref));
+            });
             if (p.flag()) {
                 auto e = stat(ref);
                 Out test;

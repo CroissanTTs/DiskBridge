@@ -1,0 +1,17 @@
+case,round,version,entries,metadataBytes,allocatedBytes,workflowMs,shutdownMs
+eligible,1,reference,256,4096,2396160,13101.89,93.25
+eligible,1,prototype,128,323,1855488,12998.83,137.56
+eligible,2,prototype,128,322,1855488,13012.51,131.19
+eligible,2,reference,256,4096,2396160,13403.15,122.13
+eligible,3,reference,256,4096,2396160,14069.68,118.41
+eligible,3,prototype,128,322,1855488,14053.89,168.39
+eligible,4,prototype,128,322,1855488,13431.79,156.97
+eligible,4,reference,256,4096,2396160,13598.71,122.44
+eligible,5,reference,256,4096,2396160,13982.61,84.37
+eligible,5,prototype,128,322,1855488,14051,166.89
+portable,1,reference,256,4096,2396160,13547.56,112.65
+portable,1,prototype,256,4096,2396160,13702.08,116.16
+portable,2,prototype,256,4096,2396160,12988.88,129.4
+portable,2,reference,256,4096,2396160,13402.32,112.76
+portable,3,reference,256,4096,2396160,13954.69,123.86
+portable,3,prototype,256,4096,2396160,13178.38,98.01

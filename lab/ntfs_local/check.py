@@ -3,6 +3,7 @@
 
 import hashlib
 import os
+import plistlib
 import socket
 import struct
 import subprocess
@@ -121,6 +122,57 @@ class Client:
         return opaque(r[4:])
 
 
+def disconnect_fixture(root):
+    # A permission prompt can hold open(2) even before the client obtains
+    # its first descriptor. Keep serving until this specific export is gone.
+    target = root / "Test"
+    prefix = f"<{root}/svc>:/DBProof on {target} (nfs"
+
+    def still_attached():
+        return any(line.startswith(prefix + ",") or line == prefix + ")"
+                   for line in run("/sbin/mount").decode().splitlines())
+
+    def interactive():
+        # Used only to time one retry. Never use session state as proof of
+        # permission or to choose a target for an unmount request.
+        try:
+            data = run("/usr/sbin/ioreg", "-a", "-n", "Root", "-r", "-d1")
+            sessions = plistlib.loads(data)[0]["IOConsoleUsers"]
+            return any(s.get("kCGSSessionUserIDKey") == os.getuid()
+                       and s.get("kCGSSessionOnConsoleKey") is True
+                       and not s.get("CGSSessionScreenIsLocked") for s in sessions)
+        except (OSError, subprocess.SubprocessError, plistlib.InvalidFileException,
+                ValueError, TypeError, IndexError, KeyError, AttributeError):
+            return False
+
+    def request(command, timeout):
+        if not still_attached():
+            return False
+        try:
+            subprocess.run([*command, target], timeout=timeout)
+        except subprocess.TimeoutExpired:
+            print("Normal unmount timed out. Rechecking the private test export.", flush=True)
+            return True
+        return False
+
+    # This mount was created by this user. A direct normal unmount can
+    # finish while Disk Arbitration is waiting for an interactive session.
+    request(["/sbin/umount"], 20)
+    fallback = ["/usr/sbin/diskutil", "unmount"]
+    retry = request(fallback, 25)
+    if still_attached():
+        print("Waiting for normal eject of the test mount.", flush=True)
+        # A locked session may leave a system prompt pending. Avoid launching
+        # a new mount-list process every second while waiting for the user.
+        delay = 1
+        while still_attached():
+            time.sleep(delay)
+            if retry and delay == 15 and still_attached() and interactive():
+                retry = False
+                request(fallback, 25)
+            delay = min(15, 2 * delay)
+
+
 @contextmanager
 def session(root, mode):
     # No privileged launch. The service accepts a fixed file name in this private sandbox.
@@ -135,14 +187,8 @@ def session(root, mode):
         )
         yield job
     finally:
-        if mounted(root):
-            subprocess.run(["/usr/sbin/diskutil", "unmount", root / "Test"], timeout=25)
-            if mounted(root):
-                subprocess.run(["/sbin/umount", root / "Test"], timeout=20)
-            if mounted(root):
-                print("Waiting for normal eject of the test mount.", flush=True)
-                while mounted(root):
-                    time.sleep(1)
+        if mode in ("mount", "mount-safe", "mount-replace"):
+            disconnect_fixture(root)
         if job.poll() is None:
             job.stdin.close()
         job.wait(timeout=120)

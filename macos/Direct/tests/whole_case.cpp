@@ -100,6 +100,39 @@ template<class Body> void refuses(u32 code,Body test){
     try{test();}catch(Fault f){CHECK(f.code==code);return;}
     CHECK(false);
 }
+// Preview saves into a temporary file, then echoes st_mode before replacement.
+// These checks run on both sector sizes, against the public transport.
+void previewModeEcho(Server& host,u64 file,u64 directory){
+    auto setMode=[&](u64 ref,u32 mode,bool owner=false,bool group=false,bool stale=false){
+        auto arg=handle(host,ref);
+        arg.i(1,mode);
+        arg.i(owner);
+        if(owner)arg.i(getuid()+1);
+        arg.i(group);
+        if(group)arg.i(getgid()+1);
+        arg.i(0,0,0,stale); // No size or timestamps, optional ctime guard.
+        if(stale)arg.i(0,0);
+        return request(host,arg,2);
+    };
+    auto fileReply=setMode(file,0100600);
+    In f{fileReply.b};
+    CHECK(f.i()==0 && f.i()==0 && f.i()==1 && f.i()==1 && f.i()==0600);
+    auto dirReply=setMode(directory,0040700);
+    In d{dirReply.b};
+    CHECK(d.i()==0 && d.i()==0 && d.i()==1 && d.i()==2 && d.i()==0700);
+    setMode(file,0600);
+    for(u32 bad:{0040700u,0100644u,0104600u,0102600u,0101600u,0120600u,0x80000180u})
+        refuses(1,[&]{setMode(file,bad);});
+    refuses(1,[&]{setMode(directory,0100600);});
+    refuses(1,[&]{setMode(file,0100600,true);});
+    refuses(1,[&]{setMode(file,0100600,false,true);});
+    refuses(10002,[&]{setMode(file,0100600,false,false,true);});
+    auto arg=handle(host,directory);
+    name(arg,"invalid-typed-mode");
+    arg.i(1,1,0100600,0,0,0,0,0); // GUARDED CREATE with a typed mode.
+    refuses(1,[&]{request(host,arg,8);});
+    refuses(2,[&]{host.lookup(directory,"invalid-typed-mode");});
+}
 void windowsFolders(Server& host,bool reopen){
     const auto root=host.root;
     constexpr auto system="System Volume Information", bin="$RECYCLE.BIN";
@@ -252,8 +285,11 @@ void exercise(Server& host,u8 key,bool reopen){
     DBEntry reserved{};
     CHECK(db_stat(host.v,0,&reserved)==EPERM);
     const auto old=host.lookup(root,"EXISTING.BIN");
+    const auto sidecar=host.lookup(root,"._existing.bin");
     Bytes original(65539,key),patch(8195,u8(key+1)),draft(40973,u8(key+2));
     if(!reopen){
+        CHECK(sidecar.length==4096 && !(sidecar.flags&2));
+        put(host,sidecar.ref,84,Bytes{'A','T','T','R'});
         expect(host,old.ref,original);
         put(host,old.ref,4093,patch);
         CHECK(host.lookup(root,"existing.bin").ref==old.ref);
@@ -263,12 +299,25 @@ void exercise(Server& host,u8 key,bool reopen){
         put(host,result,0,Bytes(1234,0));
         auto temp=create(host,root,"draft.tmp",false);
         put(host,temp,0,draft);
+        previewModeEcho(host,temp,folder);
+        expect(host,temp,draft);
         auto move=handle(host,root);
         name(move,"draft.tmp");
         host.handle(move,folder);
         name(move,"report.docx");
         request(host,move,14);
         CHECK(host.lookup(folder,"report.docx").ref==temp);
+        for(const char* metadata:{".DS_Store","._.DS_Store"}){
+            put(host,create(host,root,metadata,false),0,Bytes{key,1});
+            auto stage=create(host,folder,"store.tmp",false);
+            put(host,stage,0,Bytes{key,2});
+            auto publish=handle(host,folder);
+            name(publish,"store.tmp");
+            host.handle(publish,folder);
+            name(publish,metadata);
+            request(host,publish,14);
+        }
+        put(host,create(host,folder,"._report.docx",false),0,Bytes{key,3});
         create(host,root,"discard",false);
         auto remove=handle(host,root);
         name(remove,"discard");
@@ -276,10 +325,17 @@ void exercise(Server& host,u8 key,bool reopen){
     }
     std::copy(patch.begin(),patch.end(),original.begin()+4093);
     expect(host,old.ref,original);
+    CHECK(host.lookup(root,"._existing.bin").flags&2);
+    CHECK(!(host.lookup(root,"existing.bin").flags&2));
     auto project=host.lookup(root,"工程").ref;
     auto folder=host.lookup(project,"文档").ref;
     CHECK(host.lookup(project,"..").ref==root && host.lookup(folder,"..").ref==project);
     expect(host,host.lookup(folder,"report.docx").ref,draft);
+    for(const char* metadata:{".DS_Store","._.DS_Store"}){
+        CHECK(host.lookup(root,metadata).flags&2);
+        CHECK(host.lookup(folder,metadata).flags&2);
+    }
+    CHECK(!(host.lookup(folder,"._report.docx").flags&2));
     windowsFolders(host,reopen);
     Out listing;
     CHECK(host.iter(listing,root,0,true,32768) && !listing.b.empty());

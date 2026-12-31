@@ -4,6 +4,9 @@
 #include "ledger.hpp"
 #include "writer.hpp"
 #include <atomic>
+#ifdef DISKBRIDGE_METADATA_LAB
+#include "appledouble.hpp"
+#endif
 
 using namespace db;
 namespace {
@@ -114,6 +117,23 @@ struct DBVolume {
     bool labelAttempted=false;
     U64 root=0,free=0;
     std::optional<Record> recent;
+#ifdef DISKBRIDGE_METADATA_LAB
+    std::optional<AppleDouble> metadata;
+    // NFS looks up the parent after each LOOKUP. Keep one decoded stream
+    // independently of the record cache, keyed by the full NTFS reference.
+    std::optional<AppleDouble::Projection> recentCompanion;
+    const AppleDouble::Projection& projection(U64 ref) {
+        usable();
+        auto owner=AppleDouble::owner(ref);
+        if(!recentCompanion || recentCompanion->owner!=owner){
+            const auto& record=fetch(owner);
+            auto item=AppleDouble::load(fs(),record);
+            check(item.has_value(),ESTALE,"AppleDouble no longer present");
+            recentCompanion=AppleDouble::Projection{owner,describe(record).parent,std::move(*item)};
+        }
+        return *recentCompanion;
+    }
+#endif
     DBMetrics counters{};
     const char* error="";
     bool started=false,done=false,recovered=false;
@@ -149,6 +169,9 @@ struct DBVolume {
     Writer& edit(){
         usable();
         check(bool(writer),EROFS,"volume is read-only");
+#ifdef DISKBRIDGE_METADATA_LAB
+        recentCompanion.reset();
+#endif
         recent.reset();
         if(!started){started=true;writer->start();}
         return *writer;
@@ -172,10 +195,16 @@ struct DBVolume {
         auto data=r.find(dataType);
         U64 length=0,allocated=0;
         if(!r.directory() && data){length=data->size();allocated=data->space();}
+#ifdef DISKBRIDGE_METADATA_LAB
+        if(metadata)ref=metadata->visible(ref);
+#endif
         return {ref,parent,length,allocated,read64(info,0),read64(info,8),read64(info,16),read64(info,24),
                 read32(info,32),r.dosPair()?1u:r.links(),r.directory()};
     }
 };
+#ifdef DISKBRIDGE_METADATA_LAB
+void enableImageMetadata(DBVolume* v){v->metadata.emplace();}
+#endif
 namespace {
 template<class Op> int route(DBVolume* volume,Op&& perform)noexcept {
     if(!volume)return EINVAL;
@@ -225,6 +254,13 @@ int db_finish(DBVolume* v){
         if(v->done)return;
         v->usable();
         v->pipe.drain();
+#ifdef DISKBRIDGE_METADATA_LAB
+        if(v->metadata){
+            v->recent.reset();
+            v->recentCompanion.reset();
+            if(v->started)v->metadata->pack(*v->writer);
+        }
+#endif
         if(v->started)v->writer->finish();
         v->done=true;
     });
@@ -321,12 +357,40 @@ int db_metrics(DBVolume* v,DBMetrics* result){
 const char* db_detail(const DBVolume* v){return v?v->error:"missing volume";}
 
 int db_stat(DBVolume* v,U64 ref,DBEntry* out) {
-    return route(v,[&]{require(out);*out=v->describe(v->fetch(ref));});
+    return route(v,[&]{
+        require(out);
+#ifdef DISKBRIDGE_METADATA_LAB
+        if(v->metadata){
+            ref=v->metadata->physical(ref);
+            if(AppleDouble::synthetic(ref)){
+                *out=v->projection(ref).describe();
+                return;
+            }
+        }
+#endif
+        *out=v->describe(v->fetch(ref));
+    });
 }
 int db_lookup(DBVolume* v,U64 parent,const char* name,DBEntry* out,char* actual,size_t capacity){
     return route(v,[&]{
         require(out);
+#ifdef DISKBRIDGE_METADATA_LAB
+        Entry entry;
+        if(v->metadata && plain(name).starts_with("._")){
+            const auto& folder=v->fetch(parent);
+            auto result=AppleDouble::lookup(v->fs(),folder,v->fs().directory(folder),decode(plain(name)));
+            if(result.projected){
+                stringOut(actual,capacity,result.label);
+                *out=result.projected->describe();
+                v->recentCompanion=std::move(result.projected);
+                return;
+            }
+            check(result.physical.ref!=0,ENOENT,"name absent");
+            entry=std::move(result.physical);
+        }else entry=v->fs().lookup(v->fetch(parent),decode(plain(name)));
+#else
         auto entry=v->fs().lookup(v->fetch(parent),decode(plain(name)));
+#endif
         auto label=fileName(entry);
         auto& item=v->fetch(entry.ref);
         check(v->fs().belongs(item,parent,entry.name()),EIO,"unconfirmed parent entry");
@@ -351,6 +415,21 @@ int db_list(DBVolume* v,U64 parent,U64 start,int dots,int details,void* ctx,DBVi
         }
         for(auto& e:entries) {
             if(!e.user())continue;
+#ifdef DISKBRIDGE_METADATA_LAB
+            if(v->metadata && details){
+                // Reserve the even cookie for the companion. A resumed page
+                // after the ordinary item can still start with its metadata.
+                if(index+2<=start){index+=2;continue;}
+                auto label=fileName(e);
+                const auto& r=v->fetch(e.ref);
+                check(v->fs().belongs(r,parent,e.name()),EIO,"stale index entry");
+                auto projected=AppleDouble::project(v->fs(),r,entries,parent,e.name());
+                if(!emit(label.c_str(),v->describe(r,parent)))return;
+                if(!projected)++index;
+                else if(!emit(("._"+label).c_str(),*projected))return;
+                continue;
+            }
+#endif
             if(index<start){++index;continue;}
             auto name=fileName(e);
             DBEntry entry{};
@@ -370,6 +449,20 @@ int db_read(DBVolume* v,U64 ref,U64 offset,uint8_t* dest,size_t length,size_t* c
     return route(v,[&]{
         require((dest || !length) && count);
         *count=0;
+#ifdef DISKBRIDGE_METADATA_LAB
+        if(v->metadata){
+            ref=v->metadata->physical(ref);
+            if(AppleDouble::synthetic(ref)){
+                const auto& item=v->projection(ref).companion;
+                if(offset<item.data.size()){
+                    *count=std::min(length,item.data.size()-size_t(offset));
+                    copyIn(Out(dest,length),0,slice(item.data,offset,*count));
+                }
+                v->counters.readBytes+=*count;++v->counters.readRequests;
+                return;
+            }
+        }
+#endif
         *count=v->fs().readFile(v->fetch(ref),offset,Out(dest,length));
         v->counters.readBytes+=*count;++v->counters.readRequests;
     });
@@ -378,7 +471,13 @@ int db_write(DBVolume* v,U64 ref,U64 offset,const uint8_t* src,size_t length) {
     return route(v,[&]{
         require(src || !length);
         v->publicRef(ref);
+#ifdef DISKBRIDGE_METADATA_LAB
+        if(v->metadata && AppleDouble::synthetic(ref))ref=v->metadata->writable(v->edit(),ref);
+#endif
         v->edit().write(ref,offset,View(src,length));
+#ifdef DISKBRIDGE_METADATA_LAB
+        if(v->metadata)v->metadata->written(ref,offset,View(src,length));
+#endif
         v->counters.writeBytes+=length;++v->counters.writeRequests;
     });
 }
@@ -386,14 +485,42 @@ int db_create(DBVolume* v,U64 parent,const char* name,int directory,const DBUpda
     return route(v,[&]{
         require(result);
         v->publicRef(parent);
+#ifdef DISKBRIDGE_METADATA_LAB
+        auto title=decode(plain(name));
+        U64 document=0;
+        const bool companion=v->metadata && title.starts_with(u"._");
+        const bool inEdit=companion && v->started;
+        // Fail a collision with a projection on an idle volume without
+        // setting the dirty bit. Active writers check in create() itself.
+        if(companion && !inEdit){
+            const auto& folder=v->fetch(parent);
+            auto probe=AppleDouble::lookup(v->fs(),folder,v->fs().directory(folder),title);
+            check(!probe.projected,EEXIST,"Mac metadata exists");
+            document=probe.document;
+        }
+        auto ref=v->edit().create(parent,title,directory!=0,convert(update),inEdit?&document:nullptr);
+        if(document && !directory)v->metadata->created(ref,parent,document);
+#else
         auto ref=v->edit().create(parent,decode(plain(name)),directory!=0,convert(update));
+#endif
         *result=v->describe(v->fetch(ref),parent);
     });
 }
 int db_update(DBVolume* v,U64 ref,const DBUpdates* update,DBEntry* result) {
+#ifdef DISKBRIDGE_METADATA_LAB
+    // A client may replay the mode it just read. It is already checked by
+    // the transport and carries no NTFS edits. Keep this a read-only lookup.
+    if(v && v->metadata && v->writer && AppleDouble::synthetic(ref) && update &&
+       update->size==UINT64_MAX && update->birth==UINT64_MAX && update->modified==UINT64_MAX &&
+       update->changed==UINT64_MAX && update->accessed==UINT64_MAX && !update->hidden)
+        return db_stat(v,ref,result);
+#endif
     return route(v,[&]{
         require(update && result);
         v->publicRef(ref);
+#ifdef DISKBRIDGE_METADATA_LAB
+        if(v->metadata && AppleDouble::synthetic(ref))ref=v->metadata->writable(v->edit(),ref);
+#endif
         v->edit().update(ref,convert(update));
         *result=v->describe(v->fetch(ref));
     });
@@ -401,14 +528,32 @@ int db_update(DBVolume* v,U64 ref,const DBUpdates* update,DBEntry* result) {
 int db_remove(DBVolume* v,U64 parent,const char* name,U64 ref){
     return route(v,[&]{
         v->publicRef(ref);v->publicRef(parent);
+#ifdef DISKBRIDGE_METADATA_LAB
+        if(v->metadata)ref=v->metadata->writable(v->edit(),ref,true);
+#endif
         v->edit().remove(parent,decode(plain(name)),ref);
+#ifdef DISKBRIDGE_METADATA_LAB
+        if(v->metadata)v->metadata->retired(ref);
+#endif
     });
 }
 int db_rename(DBVolume* v,U64 from,const char* oldName,U64 ref,U64 to,const char* newName,U64 replacement){
     return route(v,[&]{
         v->publicRef(from);v->publicRef(ref);v->publicRef(to);
         if(replacement)v->publicRef(replacement);
+#ifdef DISKBRIDGE_METADATA_LAB
+        if(v->metadata){
+            ref=v->metadata->writable(v->edit(),ref,true);
+            if(replacement)replacement=v->metadata->writable(v->edit(),replacement,true);
+        }
+#endif
         v->edit().move(from,decode(plain(oldName)),ref,to,decode(plain(newName)),replacement);
+#ifdef DISKBRIDGE_METADATA_LAB
+        if(v->metadata){
+            if(replacement && replacement!=ref)v->metadata->retired(replacement);
+            v->metadata->moved(ref,to);
+        }
+#endif
     });
 }
 int db_properties(DBVolume* v,U64 ref,const char* name,void* ctx,DBProperty callback) {

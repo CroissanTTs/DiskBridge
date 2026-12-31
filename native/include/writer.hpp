@@ -17,6 +17,9 @@ struct FileChanges {
     unsigned hidden=0; // 0 unchanged, 1 set, 2 clear
 };
 class Writer {
+#ifdef DISKBRIDGE_METADATA_LAB
+    friend class AppleDouble;
+#endif
     Witness& journal;
     Stage tx;
     Inspector view;
@@ -42,7 +45,8 @@ class Writer {
     void updateParent(Record& child);
     void updateKey(const Record&,View,KeyHint&);
     void verifyPair(const Record&);
-    void touch(Record& item,bool dataChanged=true);
+    enum class Touch { content, rename, xattr };
+    void touch(Record& item,Touch reason=Touch::content,View writtenPrefix={});
     void regular(const Record&);
     void directory(const Record&) const;
     void apply(Record&,const FileChanges&);
@@ -60,7 +64,12 @@ public:
     void finish();
     void renameVolume(std::u16string_view expected,std::u16string_view desired);
     void sync();
+#ifdef DISKBRIDGE_METADATA_LAB
+    U64 create(U64 parent,std::u16string_view name,bool folder,const FileChanges& attrs={},
+               U64* companionOwner=nullptr);
+#else
     U64 create(U64 parent,std::u16string_view name,bool folder,const FileChanges& attrs={});
+#endif
     void write(U64 ref,U64 offset,View bytes);
     void resize(U64 ref,U64 bytes);
     void move(U64 parent,std::u16string_view from,U64 ref,U64 destination,std::u16string_view to,U64 replacement);
