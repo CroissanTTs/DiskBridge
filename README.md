@@ -2,6 +2,10 @@
 
 **English** · [简体中文](README.zh-CN.md) · [繁體中文](README.zh-TW.md) · [日本語](README.ja.md)
 
+**Native development branch** · [Windows APFS browser and export](windows/README.md#windows-quick-start) · [Mac build 64](docs/bench/direct-64-finder.md#english) · [Verification](docs/bench/apfs-read.md#english-summary) · [MIT and dependency scope](docs/DEPENDENCIES.md#scope-in-english)
+
+This branch contains native source for both platforms. The Windows preview reads unencrypted APFS and copies regular file contents. No drive letter or write support yet. Windows hardware validation is pending. The Mac downloads below are previously published builds.
+
 **Open, edit and save files on external NTFS drives in Finder.** After setup, Disk Bridge checks each drive when you plug it in. Eligible data volumes open from the root, so you can work in existing folders without copying files to your Mac first.
 
 [**Build 63 preview · DMG**](https://github.com/CroissanTTs/DiskBridge/releases/tag/v0.4.0-63) · [Install and uninstall](https://github.com/CroissanTTs/DiskBridge/blob/v0.4.0-63/docs/DMG-SETUP.md#install-from-finder) · [Save tests](https://github.com/CroissanTTs/DiskBridge/blob/v0.4.0-63/docs/bench/direct-63-save.md#english)

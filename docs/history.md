@@ -148,8 +148,8 @@ For new installations, use the [latest Mac menu bar release](https://github.com/
 
 **启用前先为测试盘保留独立备份。** 当前针对常见 NTFS 3.1 普通文件布局。加密、压缩、重解析点、复杂权限、异常日志或不支持的元数据可能导致拒绝写入。驱动日志保护单个事务，跨多笔写入的文档保存仍需独立备份。
 
-Windows 原生处理 NTFS。Windows 上访问 APFS 仍依赖用户自行安装的第三方驱动，物理盘写入属于实验功能。
+Windows 原生处理 NTFS。历史版文件工具依赖用户自行安装的第三方 APFS 驱动。本分支提供[独立的 APFS 只读浏览和导出](../windows/README.md)。
 
 ## 源码与依赖
 
-盘桥原创代码采用 [MIT](../LICENSE) 许可。桌面端使用 Electron、React 和其他开源组件。文件工具通过独立进程调用 [restic](https://github.com/restic/restic/tree/v0.20.0)。可选的 [winapfs](https://github.com/christofilojohn/winapfs/releases/tag/v0.8.0) 不随包分发。第三方组件保留各自的许可。详见[依赖与发布范围](BUILD.md#依赖与发布范围)。
+盘桥原创代码采用 [MIT](../LICENSE) 许可。旧版桌面端使用 Electron、React 和其他开源组件。文件工具通过独立进程调用 [restic](https://github.com/restic/restic/tree/v0.20.0)。可选的 [winapfs](https://github.com/christofilojohn/winapfs/releases/tag/v0.8.0) 不随包分发。第三方组件保留各自的许可。详见[依赖与发布范围](DEPENDENCIES.md)。

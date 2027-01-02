@@ -2,6 +2,10 @@
 
 [English](README.md) · [简体中文](README.zh-CN.md) · **繁體中文** · [日本語](README.ja.md)
 
+**原生開發分支** · [Windows APFS 瀏覽與匯出](windows/README.md) · [Mac 第 64 版](docs/bench/direct-64-finder.md) · [測試結果](docs/bench/apfs-read.md) · [MIT 與相依性說明](docs/DEPENDENCIES.md)
+
+這個分支提供兩個平台的原生原始碼。Windows 預覽版可唯讀瀏覽一般未加密的 APFS 資料卷並匯出檔案，尚不支援磁碟機代號與寫回。Windows 實機測試仍待完成。下方 Mac 下載連結對應先前發布的版本。
+
 **直接在 Mac 的 Finder 開啟、編輯及儲存外接 NTFS 硬碟上的檔案。** 完成首次設定後，Disk Bridge 會自動檢查新接上的硬碟。通過檢查後，就能從卷宗的根目錄存取原有資料夾，無須每次指定硬碟或開啟「終端機」。
 
 [**第 63 版預覽 · 下載 DMG**](https://github.com/CroissanTTs/DiskBridge/releases/tag/v0.4.0-63) · [安裝與移除圖解](https://github.com/CroissanTTs/DiskBridge/blob/v0.4.0-63/docs/DMG-SETUP.md#從-finder-安裝) · [儲存測試](https://github.com/CroissanTTs/DiskBridge/blob/v0.4.0-63/docs/bench/direct-63-save.md)

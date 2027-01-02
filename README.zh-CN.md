@@ -2,6 +2,10 @@
 
 [English](README.md) · **简体中文** · [繁體中文](README.zh-TW.md) · [日本語](README.ja.md)
 
+**原生开发分支** · [Windows APFS 浏览与导出](windows/README.md) · [Mac 第 64 版](docs/bench/direct-64-finder.md) · [测试结果](docs/bench/apfs-read.md) · [MIT 与依赖说明](docs/DEPENDENCIES.md)
+
+本分支提供两个平台的原生源码。Windows 预览版可只读浏览普通未加密 APFS 卷并导出文件，尚不支持盘符与写回。Windows 真机测试待完成。下方 Mac 下载链接对应已发布的历史构建。
+
 **在 Mac 的访达中直接打开、编辑和保存外接 NTFS 硬盘上的文件。** 首次设置后，盘桥会自动检查新接入的硬盘。通过检查就能从卷的根目录使用原来的文件夹，无需逐盘选择或打开终端。
 
 [**第 63 版预览 · 下载 DMG**](https://github.com/CroissanTTs/DiskBridge/releases/tag/v0.4.0-63) · [安装和卸载图解](https://github.com/CroissanTTs/DiskBridge/blob/v0.4.0-63/docs/DMG-SETUP.md#从访达安装) · [保存测试](https://github.com/CroissanTTs/DiskBridge/blob/v0.4.0-63/docs/bench/direct-63-save.md)

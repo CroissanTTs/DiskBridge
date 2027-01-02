@@ -1,5 +1,7 @@
 # What’s next · 后续计划 · 後續計畫
 
+See the [native Windows APFS handoff](../windows/README.md) and [current test evidence](bench/apfs-read.md). The notes below describe the earlier Mac release.
+
 [Build 52](https://github.com/CroissanTTs/DiskBridge/releases/tag/v0.4.0-52) · [Verification checklist](bench/direct-52-verification-20261220.csv) · [简体中文](#简体中文) · [繁體中文](#繁體中文)
 
 ## Field verification

@@ -2,6 +2,10 @@
 
 [English](README.md) · [简体中文](README.zh-CN.md) · [繁體中文](README.zh-TW.md) · **日本語**
 
+**ネイティブ開発ブランチ** · [Windows 版 APFS 閲覧と書き出し](windows/README.md#windows-quick-start) · [Mac ビルド 64](docs/bench/direct-64-finder.md#english) · [検証結果](docs/bench/apfs-read.md#english-summary) · [MIT と依存関係](docs/DEPENDENCIES.md#scope-in-english)
+
+Windows プレビュー版は暗号化されていない通常の APFS ボリュームを読み取り、ファイルを別のフォルダに書き出せます。ドライブ文字の割り当てと書き戻しには未対応です。Windows 実機での検証はこれからです。下記の Mac 版はリリース済みのビルドです。
+
 **Mac の Finder で外付け NTFS ドライブのファイルを直接編集し、元の場所に保存できます。** 初回設定後は、ドライブを接続すると Disk Bridge が自動でチェックします。条件を満たしたボリュームはルートから開けます。ドライブごとの選択やターミナル操作は不要です。
 
 [**ビルド 63 プレビュー · DMG**](https://github.com/CroissanTTs/DiskBridge/releases/tag/v0.4.0-63) · [インストールと削除の手順（英語）](https://github.com/CroissanTTs/DiskBridge/blob/v0.4.0-63/docs/DMG-SETUP.md#install-from-finder) · [保存テスト（英語）](https://github.com/CroissanTTs/DiskBridge/blob/v0.4.0-63/docs/bench/direct-63-save.md#english)
