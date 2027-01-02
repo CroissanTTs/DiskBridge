@@ -174,17 +174,17 @@ Before upgrading, save your work, safely eject managed drives and quit Disk Brid
 
 [第 63 版验证记录](bench/direct-63-save.md)涵盖文稿替换、来源标记、合成镜像测试和从公开第 60 版升级的模拟验证。图中卸载流程沿用第 60 版。
 
-在仓库根目录执行以下命令。布局工具只在构建时使用。下载[第 60 版原始 DMG](https://github.com/CroissanTTs/DiskBridge/releases/tag/v0.4.0-60) 放到 `dist/` 下，核对 SHA-256 为 `e3e1c07a965474758c7fa3de209ed71aaadda645874ea83c98d7a4174fbb41d1`。全新安装专用包可在构建和验证命令中都去掉 `--upgrade-from` 和对应路径。
+本分支第 64 版的镜像布局由 [Disk Bridge 自带的工具](../tools/finder_layout.py) 生成，仅需 Python 标准库和 Mac 构建工具。以下命令验证全新安装包，不会执行安装。用空的输出目录构建，保留先前分发的原件。
 
 ```sh
-python3 -m venv .work/dmg-env
-.work/dmg-env/bin/python -m pip install --require-hashes -r tools/requirements-dmg.txt
-.work/dmg-env/bin/python -B tools/direct.py --dmg --upgrade-from dist/DiskBridge-0.4.0-60-mac-arm64-ThreeStep.dmg
-.work/dmg-env/bin/python -B tools/test_dmg_setup.py --image dist/DiskBridge-0.4.0-63-mac-arm64-ThreeStep.dmg --upgrade-from dist/DiskBridge-0.4.0-60-mac-arm64-ThreeStep.dmg
-python3 -B tools/test_direct_setup.py
-.work/dmg-env/bin/python -B tools/test_uninstall_trash.py
-(cd dist && shasum -a 256 -c DiskBridge-0.4.0-63-mac-arm64-ThreeStep.dmg.sha256)
+python3 -B -S tools/direct.py --dmg
+python3 -B -S tools/test_dmg_setup.py --image dist/DiskBridge-0.4.0-64-mac-arm64-ThreeStep.dmg
+python3 -B -S tools/test_direct_setup.py
+python3 -B -S tools/test_uninstall_trash.py
+(cd dist && shasum -a 256 -c DiskBridge-0.4.0-64-mac-arm64-ThreeStep.dmg.sha256)
 ```
+
+验证从第 63 版升级时，先核对[第 63 版公开镜像](https://github.com/CroissanTTs/DiskBridge/releases/tag/v0.4.0-63)与该发布页的 SHA-256，再给前两条命令都附加 `--upgrade-from dist/DiskBridge-0.4.0-63-mac-arm64-ThreeStep.dmg`。只有与安装来源完全一致的前代镜像才能验证升级。
 
 每份 DMG 最多直接升级一个旧版本。可重复传入 `--orphan-from`，在临时目录检测已核对的历史服务样本。若要为 GitHub 第 52 版单独构建升级镜像，应在两条命令中都指定原版 `DiskBridge-0.4.0-52-mac-arm64.pkg`，并先核对其 SHA-256 为 `ef012fa77875e5fc0371336eb7f5b3fe87cf09e009f24bdbb02a20309d1eb77a`。各构建使用相同输出文件名，保存好已经分发的原始镜像和清单。`--verify-only` 在临时目录构建和核对，不输出镜像。上述测试只挂载本地测试镜像、读取本机安装状态，并在临时目录模拟授权、文件替换和服务注册。测试不会请求管理员权限、注册真实服务或接管外接盘。
 

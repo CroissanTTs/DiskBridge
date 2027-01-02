@@ -12,6 +12,7 @@ import time
 
 from macos import ROOT, need, run
 import direct
+import finder_layout
 
 SOURCE = ROOT / "macos/Setup"
 NAME = direct.MENU.name
@@ -26,14 +27,6 @@ WINDOW = "{{110, 165}, {912, 488}}"
 # Finder uses one square icon size for every item in this view.
 ICON_SIZE = 128
 POSITIONS = {NAME: (126, 135), "Applications": (340, 135), PRIVACY: (679, 80)}
-
-
-def require_layout_tools():
-    try:
-        import ds_store
-        import mac_alias
-    except ImportError as error:
-        raise RuntimeError("Install the build-only packages in tools/requirements-dmg.txt") from error
 
 
 def digest(path):
@@ -69,8 +62,6 @@ def configure(stage, app, parts, files, previous, old, previous_seal=None):
 
 
 def layout(mount, background):
-    from ds_store import DSStore
-    from mac_alias import Alias
     folder = mount / ".background"
     folder.mkdir()
     target = folder / "layout.tiff"
@@ -82,30 +73,23 @@ def layout(mount, background):
     with link.open("xb") as stream:
         stream.write(PRIVACY_DATA)
     run("xcrun", "swift", SOURCE / "LinkIcon.swift", link)
-    alias = Alias.for_file(str(target))
-    # Do not embed the builder's temporary mount path in Finder metadata.
-    alias.volume.posix_path = ("/Volumes/" + VOLUME).encode()
-    raw = alias.to_bytes()
+    raw = finder_layout.alias_for(mount, VOLUME, target)
     need(str(ROOT).encode() not in raw and b"/Users/" not in raw, "Private path in image layout")
-    with DSStore.open(str(mount / ".DS_Store"), "w+") as table:
-        table["."]["vSrn"] = ("long", 1)
-        table["."]["vstl"] = ("type", b"icnv")
-        table["."]["bwsp"] = {
-            "WindowBounds": WINDOW, "ShowToolbar": False, "ShowSidebar": False,
-            "ShowStatusBar": False, "ShowPathbar": False, "ShowTabView": False, "ContainerShowSidebar": False,
-            "SidebarWidth": 0,
-        }
-        table["."]["icvp"] = {
-            "viewOptionsVersion": 1, "backgroundType": 2, "backgroundImageAlias": raw,
-            # Without complete numeric view defaults Finder can silently fall
-            # back to a blank background and 48 pt icons on macOS 26.
-            "backgroundColorRed": 1., "backgroundColorGreen": 1., "backgroundColorBlue": 1.,
-            "showIconPreview": True, "showItemInfo": False, "arrangeBy": "none",
-            "gridOffsetX": 0., "gridOffsetY": 0., "gridSpacing": 100., "iconSize": float(ICON_SIZE),
-            "textSize": 13., "labelOnBottom": True, "scrollPositionX": 0., "scrollPositionY": 0.,
-        }
-        for item, point in POSITIONS.items():
-            table[item]["Iloc"] = point
+    window = {
+        "WindowBounds": WINDOW, "ShowToolbar": False, "ShowSidebar": False,
+        "ShowStatusBar": False, "ShowPathbar": False, "ShowTabView": False, "ContainerShowSidebar": False,
+        "SidebarWidth": 0,
+    }
+    view = {
+        "viewOptionsVersion": 1, "backgroundType": 2, "backgroundImageAlias": raw,
+        # Without complete numeric view defaults Finder can silently fall
+        # back to a blank background and 48 pt icons on macOS 26.
+        "backgroundColorRed": 1., "backgroundColorGreen": 1., "backgroundColorBlue": 1.,
+        "showIconPreview": True, "showItemInfo": False, "arrangeBy": "none",
+        "gridOffsetX": 0., "gridOffsetY": 0., "gridSpacing": 100., "iconSize": float(ICON_SIZE),
+        "textSize": 13., "labelOnBottom": True, "scrollPositionX": 0., "scrollPositionY": 0.,
+    }
+    finder_layout.write_layout(mount, window, view, POSITIONS)
 
 
 @contextmanager
@@ -142,8 +126,6 @@ def verify_single_window(image):
 
 
 def verify_volume(mount, app, parts, *, variant="link"):
-    from ds_store import DSStore
-    from mac_alias import Alias
     need(variant in ("legacy", "visual", "quick", "two", "compact", "classic", "inline", "link"), "Unknown Finder layout")
     legacy = variant == "legacy"
     positions = POSITIONS
@@ -171,29 +153,26 @@ def verify_volume(mount, app, parts, *, variant="link"):
             need(not link.is_symlink() and link.is_file() and not link.stat().st_mode & 0o111
                  and link.stat().st_size == len(PRIVACY_DATA) and link.read_bytes() == PRIVACY_DATA,
                  "Invalid Privacy & Security shortcut")
-    with DSStore.open(str(mount / ".DS_Store"), "r") as layout_store:
-        window = layout_store["."]["bwsp"]
-        view = layout_store["."]["icvp"]
-        need(window["WindowBounds"] == expected_size, "Unexpected Finder window size")
-        if not legacy:
-            need(all(type(view[k]) is float for k in ("backgroundColorRed", "backgroundColorGreen",
-                     "backgroundColorBlue", "gridOffsetX", "gridOffsetY")), "Incomplete icon view defaults")
-            need(not any(window[key] for key in ("ShowSidebar", "ShowToolbar", "ShowStatusBar", "ShowPathbar"))
-                 and layout_store["."]["vstl"] == (b"type", b"icnv") and view["arrangeBy"] == "none"
-                 and view["iconSize"] == {"link": ICON_SIZE, "inline": 128, "classic": 128, "compact": 88, "two": 128}.get(variant, 108)
-                 and view["textSize"] == 13 and view["labelOnBottom"]
-                 and view["backgroundType"] == 2
-                 and view["scrollPositionX"] == view["scrollPositionY"] == 0, "Unexpected Finder view settings")
-        for item, xy in positions.items():
-            need(layout_store[item]["Iloc"] == xy, "Installer layout lost an icon")
-        alias = Alias.from_bytes(view["backgroundImageAlias"])
-        need(alias.target.filename == "layout.tiff" and alias.target.folder_name == ".background",
-             "Installer layout lost its background")
-        if not legacy:
-            expected_volume = {"visual": "Disk Bridge Setup", "quick": "Disk Bridge Install"}.get(variant, VOLUME)
-            need(alias.volume.name == expected_volume, "Background linked to a different volume")
-            run("xcrun", "swift", SOURCE / "tests/layout.swift", mount / ".background/layout.tiff",
-                mount / PRIVACY, variant)
+    layout_store = finder_layout.read_layout(mount)
+    window = layout_store["."]["bwsp"]
+    view = layout_store["."]["icvp"]
+    need(window["WindowBounds"] == expected_size, "Unexpected Finder window size")
+    if not legacy:
+        need(all(type(view[k]) is float for k in ("backgroundColorRed", "backgroundColorGreen",
+                 "backgroundColorBlue", "gridOffsetX", "gridOffsetY")), "Incomplete icon view defaults")
+        need(not any(window[key] for key in ("ShowSidebar", "ShowToolbar", "ShowStatusBar", "ShowPathbar"))
+             and layout_store["."]["vstl"] == b"icnv" and view["arrangeBy"] == "none"
+             and view["iconSize"] == {"link": ICON_SIZE, "inline": 128, "classic": 128, "compact": 88, "two": 128}.get(variant, 108)
+             and view["textSize"] == 13 and view["labelOnBottom"]
+             and view["backgroundType"] == 2
+             and view["scrollPositionX"] == view["scrollPositionY"] == 0, "Unexpected Finder view settings")
+    for item, xy in positions.items():
+        need(layout_store[item]["Iloc"] == xy, "Installer layout lost an icon")
+    if not legacy:
+        expected_volume = {"visual": "Disk Bridge Setup", "quick": "Disk Bridge Install"}.get(variant, VOLUME)
+        finder_layout.check_alias(view["backgroundImageAlias"], expected_volume)
+        run("xcrun", "swift", SOURCE / "tests/layout.swift", mount / ".background/layout.tiff",
+            mount / PRIVACY, variant)
     actual = mount / NAME
     direct.account(actual, IDENTIFIER)
     def inventory(bundle):

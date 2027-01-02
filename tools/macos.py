@@ -5,7 +5,6 @@
 import argparse
 import datetime
 import hashlib
-import json
 import os
 from pathlib import Path
 import plistlib
@@ -20,6 +19,9 @@ WORK = ROOT / ".work"
 OUT = WORK / "release"
 PRODUCT = "DiskBridgeNTFS"
 MINIMUM = "26.4"
+# The archived FSKit target has its own version, distinct from Direct.
+LITE_VERSION = "0.3.0"
+LITE_BUILD = "39"
 
 
 def need(ok, message):
@@ -247,7 +249,6 @@ def make_icon(stage, output):
 
 
 def lite_host(stage):
-    package = json.loads((ROOT / "package.json").read_text())
     app = stage / "dist/DiskBridge.app"
     app.mkdir(parents=True)
     contents = app / "Contents"
@@ -263,8 +264,8 @@ def lite_host(stage):
         "CFBundleDisplayName": "盘桥",
         "CFBundleExecutable": "DiskBridge",
         "CFBundleIconFile": "DiskBridge.icns",
-        "CFBundleVersion": package["macOSBuild"],
-        "CFBundleShortVersionString": package["version"],
+        "CFBundleVersion": LITE_BUILD,
+        "CFBundleShortVersionString": LITE_VERSION,
         "CFBundleDevelopmentRegion": "zh_CN",
         "NSPrincipalClass": "NSApplication",
         "LSMinimumSystemVersion": MINIMUM,
@@ -366,11 +367,10 @@ def embed(path, *, lite=False):
     need(
         host == "app.diskbridge.desktop"
         and info["CFBundleShortVersionString"]
-        == json.loads((ROOT / "package.json").read_text())["version"],
+        == LITE_VERSION,
         "Bundle identity mismatch",
     )
-    package = json.loads((ROOT / "package.json").read_text())
-    need(info.get("LSUIElement") is True and info["CFBundleVersion"] == package["macOSBuild"],
+    need(info.get("LSUIElement") is True and info["CFBundleVersion"] == LITE_BUILD,
          "Invalid host build")
     tools = app.parent / "DiskBridgeTools.app"
     if lite:

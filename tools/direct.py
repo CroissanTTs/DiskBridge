@@ -513,7 +513,6 @@ def main():
     if args.dmg:
         need(not args.trial and not args.migrate_trial, "Disk images are for public builds only")
         import drag
-        drag.require_layout_tools()
     if args.migrate_trial:
         need(args.upgrade_from and not args.trial and
              ROOT / ".scratch" in args.upgrade_from.resolve(strict=True).parents,

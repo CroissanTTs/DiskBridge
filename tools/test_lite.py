@@ -1,6 +1,5 @@
 """No signing identity, real device, or Electron dependency needed for these tests."""
 
-import json
 from pathlib import Path
 import plistlib
 import tempfile
@@ -12,15 +11,14 @@ import macos
 
 class NativeLite(unittest.TestCase):
     def test_host_manifest_and_native_contents(self):
-        pkg = json.loads((macos.ROOT / 'package.json').read_text())
         with tempfile.TemporaryDirectory() as temp:
             stage = Path(temp)
             with patch.object(macos, 'make_icon', side_effect=lambda _, icon: icon.write_bytes(b'fixture')):
                 app = macos.lite_host(stage)
             info = plistlib.loads((app / 'Contents/Info.plist').read_bytes())
             self.assertEqual(info['CFBundleIdentifier'], 'app.diskbridge.desktop')
-            self.assertEqual(info['CFBundleVersion'], pkg['macOSBuild'])
-            self.assertEqual(info['CFBundleShortVersionString'], pkg['version'])
+            self.assertEqual(info['CFBundleVersion'], '39')
+            self.assertEqual(info['CFBundleShortVersionString'], '0.3.0')
             self.assertTrue(info['LSUIElement'])
             self.assertFalse((app.parent / 'DiskBridgeTools.app').exists())
             self.assertEqual(
