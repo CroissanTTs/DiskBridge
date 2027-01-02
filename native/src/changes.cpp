@@ -99,13 +99,19 @@ void Writer::apply(Record& item,const FileChanges& changes) {
         changeData(item,0,{},changes.size);
     std::array<U64,4> times{changes.birth,changes.modified,changes.changed,changes.accessed};
     check(changes.hidden<=2,EINVAL,"invalid hidden attribute");
-    auto& a=item.need(si);
-    auto value=a.value;
+    auto value=item.need(si).value;
+    unsigned mask=2u;
     if(changes.hidden){
         check(item.reference()!=rootID,EPERM,"cannot hide mount point");
         if(item.directory() && item.links()!=1)verifyPair(item);
         unsigned old=read32(value,32);
         unsigned flags=(old&~2u)|(changes.hidden==1?2u:0u);
+        if(changes.hidden==2 && finderStamp(view,item)){
+            // Never leave an unmarked SYSTEM file behind on explicit unhide.
+            item.erase(dataType,finderStream);
+            flags&=~4u;
+            mask|=4u;
+        }
         if(flags!=old){
             put32(value,32,flags);
             if(times[2]==UINT64_MAX)times[2]=fileTimeNow();
@@ -113,12 +119,13 @@ void Writer::apply(Record& item,const FileChanges& changes) {
     }
     if(std::all_of(times.begin(),times.end(),[](U64 t){return t==UINT64_MAX;}))return;
     for(size_t i=0;i<times.size();++i)if(times[i]!=UINT64_MAX)put64(value,i*8,times[i]);
+    auto& a=item.need(si);
     a.setValue(std::move(value));
     if(item.reference()!=rootID && (!item.directory() || item.links()==1 || changes.hidden)) {
         for(auto& name:item.attrs)if(name.type==filename){
             auto data=name.value;
             copyIn(data,8,slice(a.value,0,32));
-            if(changes.hidden)put32(data,56,(read32(data,56)&~2u)|(read32(a.value,32)&2u));
+            if(changes.hidden)put32(data,56,(read32(data,56)&~mask)|(read32(a.value,32)&mask));
             name.setValue(std::move(data));
         }
         updateParent(item);
@@ -135,12 +142,14 @@ void Writer::update(U64 ref,const FileChanges& attrs) {
 void Writer::setTimes(U64 ref,U64 birth,U64 modified,U64 changed,U64 accessed) {
     update(ref,{UINT64_MAX,birth,modified,changed,accessed});
 }
-void Writer::retire(Record& item) {
+void Writer::retire(Record& item,Record* replacement,bool document) {
     check(item.index>=32 && (!item.directory() || item.links()==1) && !item.base(),EPERM,"unsupported deletion");
     if(item.directory()) {
         directory(item);
         check(view.directory(item).empty(),ENOTEMPTY,"directory not empty");
     }else regular(item);
+    // Validate the target before interpreting or moving any named streams.
+    if(replacement)download::preserveStreams(view,*replacement,item,document);
     if(item.find(objectId)){
         auto updated=releaseObjectId(view,tx,pool,item);
         save(updated);
@@ -219,9 +228,7 @@ void Writer::move(U64 parent,std::u16string_view oldName,U64 ref,U64 destination
             auto victim=view.open(replace);
             check(view.belongs(victim,destination,it->name()),ESTALE,"target parent mismatch");
             check(item.directory()==victim.directory(),victim.directory()?EISDIR:ENOTDIR,"target type differs");
-            download::preserveStreams(view,item,victim,!oldName.starts_with(u"._") &&
-                                      !newName.starts_with(u"._"));
-            retire(victim);
+            retire(victim,&item,!oldName.starts_with(u"._") && !newName.starts_with(u"._"));
             if(victim.links()==2) {
                 auto paired=std::find_if(to.begin(),to.end(),[&](auto& e){
                     return e.ref==replace && e.space()==2;

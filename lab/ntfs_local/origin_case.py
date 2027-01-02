@@ -1,9 +1,10 @@
 # SPDX-License-Identifier: MIT
-"""Ordinary hidden Mac companions and safe single-rename replacements on NTFS images."""
+"""Protected Mac companions and safe single-rename replacements on NTFS images."""
 from struct import pack
 
-from appledouble import (PAYLOAD, STREAM, apple_double, blob, body, connection, foreign_stream,
-                         keep_origin, matching_origin, names, pair, prep, remove_fixture, run, sample, tools)
+from appledouble import (PAYLOAD, STREAM, apple_double, blob, body, check_pair, connection, foreign_stream,
+                         keep_origin, matching_origin, move, names, pair, prep, remove, remove_fixture,
+                         run, sample, tools)
 from appledouble_native import portable_fixture
 from whole import check_file
 
@@ -12,9 +13,36 @@ def ordinary_files(root, disk):
     keep_origin(root, disk, packed=False)
     for path in ("long.pdf", "moved.pdf"):
         expected = apple_double("edited" if path == "moved.pdf" else "tag on a download")
-        check_file(disk, "/._" + path, expected, True)
+        check_file(disk, "/._" + path, expected, True, system=True)
         assert STREAM.encode() not in run(tools / "ntfsinfo", "-F", "/" + path, disk)
     print("PASS real companions survive direct replacement, staging and rename without packing")
+
+
+def finder_files(root, disk):
+    # Manufacture only the recognisable Finder allocator header, no real paths.
+    store = pack(">I4sIII", 1, b"Bud1", 4096, 2048, 4096).ljust(6148, b"\0")
+    companion = apple_double("Finder")
+    marker = "DiskBridge.Finder.v1"
+    with connection(root) as c:
+        pair(c, c.root, ".DS_Store", companion, store)
+        c.write(c.make(c.root, "._notes"), 0, b"personal")
+    for key, content in ((".DS_Store", store), ("._.DS_Store", companion)):
+        check_file(disk, "/" + key, content, True, system=True)
+        stamp = run(tools / "ntfscat", "-n", marker, disk, "/" + key)
+        assert len(stamp) == 24 and stamp.startswith(b"DBFM\x01")
+    check_file(disk, "/._notes", b"personal", False)
+    with connection(root) as c:
+        check_pair(c, c.root, ".DS_Store", companion, store)
+        c.write(c.lookup(c.root, ".DS_Store"), 0, store)
+        pair(c, c.root, "stage", apple_double("New"), store)
+        move(c, c.root, "stage", c.root, ".DS_Store")
+        move(c, c.root, "._stage", c.root, "._.DS_Store")
+        move(c, c.root, "._.DS_Store", c.root, "plain")
+        remove(c, c.root, ".DS_Store")
+    assert names(disk) == {"old.bin", "._notes", "plain"}
+    check_file(disk, "/plain", apple_double("New"), False)
+    assert marker.encode() not in run(tools / "ntfsinfo", "-F", "/plain", disk)
+    print("PASS Finder stores, two NTFS attributes, deliberate unhide on rename and original bytes")
 
 
 def unsupported_target(root, disk):
@@ -32,8 +60,8 @@ def unsupported_target(root, disk):
     assert body(disk, "old") == PAYLOAD and body(disk, "new") == b"revision"
     for name, content in ((zone, mark), (app, b"preserve")):
         assert run(tools / "ntfscat", "-n", name, disk, "/old") == content
-    check_file(disk, "/._old", apple_double("original"), True)
-    check_file(disk, "/._new", apple_double("revised"), True)
+    check_file(disk, "/._old", apple_double("original"), True, system=True)
+    check_file(disk, "/._new", apple_double("revised"), True, system=True)
     print("PASS extra target stream blocks replacement without discarding either document")
 
 
@@ -89,7 +117,7 @@ def diskbridge_metadata(root, disk):
 
 
 if __name__ == "__main__":
-    for case in (ordinary_files, matching_origin, portable_fixture, unsupported_target, diskbridge_metadata):
+    for case in (finder_files, ordinary_files, matching_origin, portable_fixture, unsupported_target, diskbridge_metadata):
         root = prep()
         try:
             disk = sample(root)

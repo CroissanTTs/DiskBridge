@@ -288,7 +288,7 @@ void exercise(Server& host,u8 key,bool reopen){
     const auto sidecar=host.lookup(root,"._existing.bin");
     Bytes original(65539,key),patch(8195,u8(key+1)),draft(40973,u8(key+2));
     if(!reopen){
-        CHECK(sidecar.length==4096 && !(sidecar.flags&2));
+        CHECK(sidecar.length==4096 && !(sidecar.flags&6));
         put(host,sidecar.ref,84,Bytes{'A','T','T','R'});
         expect(host,old.ref,original);
         put(host,old.ref,4093,patch);
@@ -325,17 +325,18 @@ void exercise(Server& host,u8 key,bool reopen){
     }
     std::copy(patch.begin(),patch.end(),original.begin()+4093);
     expect(host,old.ref,original);
-    CHECK(host.lookup(root,"._existing.bin").flags&2);
-    CHECK(!(host.lookup(root,"existing.bin").flags&2));
+    CHECK((host.lookup(root,"._existing.bin").flags&6)==6);
+    CHECK(!(host.lookup(root,"existing.bin").flags&6));
     auto project=host.lookup(root,"工程").ref;
     auto folder=host.lookup(project,"文档").ref;
     CHECK(host.lookup(project,"..").ref==root && host.lookup(folder,"..").ref==project);
     expect(host,host.lookup(folder,"report.docx").ref,draft);
     for(const char* metadata:{".DS_Store","._.DS_Store"}){
-        CHECK(host.lookup(root,metadata).flags&2);
-        CHECK(host.lookup(folder,metadata).flags&2);
+        // Exact reserved names retain legacy hidden-only behavior for short data.
+        CHECK((host.lookup(root,metadata).flags&6)==2);
+        CHECK((host.lookup(folder,metadata).flags&6)==2);
     }
-    CHECK(!(host.lookup(folder,"._report.docx").flags&2));
+    CHECK(!(host.lookup(folder,"._report.docx").flags&6));
     windowsFolders(host,reopen);
     Out listing;
     CHECK(host.iter(listing,root,0,true,32768) && !listing.b.empty());

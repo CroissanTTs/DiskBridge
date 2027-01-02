@@ -8,13 +8,13 @@ from check import run, server, tools
 from live import storage
 
 
-def check_file(disk, path, data, hidden):
+def check_file(disk, path, data, hidden, *, system=False):
     assert run(tools / "ntfscat", disk, path) == data, path
     info = run(tools / "ntfsinfo", "-t", "-F", path, disk).decode()
     flags = [line for line in info.splitlines() if line.strip().startswith("File attributes:")]
     # Verify both the standard info and file name with an independent NTFS reader.
     assert len(flags) == 2, (path, flags)
-    assert all(("HIDDEN" in f) == hidden and "SYSTEM" not in f for f in flags), (path, flags)
+    assert all(("HIDDEN" in f) == hidden and ("SYSTEM" in f) == system for f in flags), (path, flags)
 
 
 def main():
@@ -54,7 +54,7 @@ def main():
                 check_file(disk, "/" + name, bytes((key, 1)), True)
                 check_file(disk, target + "/" + name, bytes((key, 2)), True)
             check_file(disk, target + "/._report.docx", bytes((key, 3)), False)
-            check_file(disk, "/._existing.bin", metadata, True)
+            check_file(disk, "/._existing.bin", metadata, True, system=True)
             expected = bytearray([key]) * 65539
             expected[4093:4093 + 8195] = bytes([key + 1]) * 8195
             assert run(tools / "ntfscat", disk, "/existing.bin") == expected

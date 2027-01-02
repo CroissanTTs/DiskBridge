@@ -69,7 +69,7 @@ def change(c, mode, previous, revision, number):
     check_pair(c, c.root, DOC, revision[1], revision[0])
 
 
-def replay(root, versions, mode):
+def replay(root, versions, mode, *, system):
     disk = sample(root)
     with connection(root) as client:
         pair(client, client.root, DOC, versions[0][1], versions[0][0])
@@ -85,7 +85,7 @@ def replay(root, versions, mode):
         assert names(disk) == expected
         assert body(disk, "old.bin") == seed
         check_file(disk, "/" + DOC, data, False)
-        check_file(disk, "/" + SIDE, side, True)
+        check_file(disk, "/" + SIDE, side, True, system=system)
         origin = ZONE.encode() in run(tools / "ntfsinfo", "-F", "/" + DOC, disk)
         if origin:
             assert run(tools / "ntfscat", "-n", ZONE, disk, "/" + DOC) == ORIGIN
@@ -118,8 +118,8 @@ def replay(root, versions, mode):
 
 
 if __name__ == "__main__":
-    if sys.argv[2:] not in ([], ["--require-origin"]) or "DBPROOF_STORAGE_ROOT" in os.environ:
-        raise SystemExit("Use a local metadata service, optional --require-origin and default local storage")
+    if set(sys.argv[2:]) - {"--require-origin", "--production"} or "DBPROOF_STORAGE_ROOT" in os.environ:
+        raise SystemExit("Use a local service, optional --production / --require-origin and default local storage")
     output = prep()
     try:
         versions = make_versions(output)
@@ -129,7 +129,7 @@ if __name__ == "__main__":
     for mode in ("in-place", "direct", "unrelated", "backup"):
         output = prep()
         try:
-            losses += replay(output, versions, mode)
+            losses += replay(output, versions, mode, system="--production" in sys.argv[2:])
         finally:
             remove_fixture(output)
     print("OVERALL 8 PDFs and attributes verified, Windows origin losses", losses)

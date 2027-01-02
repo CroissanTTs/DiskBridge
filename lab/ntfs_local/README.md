@@ -12,7 +12,9 @@
 
 第 62 版增加了 [AppleDouble 配套文件验证](../../docs/bench/appledouble-62.md)。同样以 `._` 开头的普通文件和目录应保持原来的可见性。测试同时核对 PDF 内容、配套文件内容和 NTFS 隐藏属性。
 
-[配套文件与 NTFS 命名数据流实验](../../docs/bench/appledouble-stream-lab.md)另建测试引擎，比较隐藏和合并两种方式。测试覆盖 Finder 标签、Windows 来源标记、文件替换、空间不足与中断恢复。仅 `ntfs_metadata_service` 在一次性镜像内启用合并。常规服务和分发构建保持第 62 版的隐藏策略。
+[配套文件与 NTFS 命名数据流实验](../../docs/bench/appledouble-stream-lab.md)另建测试引擎，比较隐藏和合并两种方式。测试覆盖 Finder 标签、Windows 来源标记、文件替换、空间不足与中断恢复。仅 `ntfs_metadata_service` 在一次性镜像内启用合并，这个实验继续使用普通隐藏属性。
+
+[第 64 版验证](../../docs/bench/direct-64-finder.md)覆盖常规引擎对 Mac 配套文件的 Windows 隐藏和系统属性。用 `ntfs_local_service` 运行下方 PDF 测试时加上 `--production`，同时核对这两个属性。用实验引擎时省略该参数。
 
 [PDF 保存与性能复测](../../docs/bench/appledouble-save-lab.md)区分了直接挂载后的应用操作和不挂载的请求重放。[第 63 版](../../docs/bench/direct-63-save.md)起，`ntfs_local_service` 使用与分发版相同的普通引擎，直接替换时核对 Windows 来源流。配套文件保持独立，不启用合并。`local_origin` 检查旧版 Mac 属性、来源冲突与未知流，`local_origin_mixed` 检查两份数据同时存在时中断恢复的结果。
 

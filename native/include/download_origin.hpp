@@ -21,8 +21,9 @@ inline bool origin(const Attribute& a) {
     return a.type==dataType && a.name==zone && bounded(a);
 }
 inline void checkStreams(const Inspector& fs,const Record& file,bool document) {
+    const auto stamp=finderStamp(fs,file);
     for(auto& a:file.attrs) {
-        if(!named(a))continue;
+        if(!named(a) || &a==stamp)continue;
         // Check exact spelling and uniqueness, even on a case-insensitive volume.
         check(file.find(dataType,a.name)==&a && bounded(a) &&
               ((document && a.name==zone) || a.name==macStream),ENOTSUP,"unsupported replacement stream");
@@ -42,7 +43,12 @@ inline void checkStreams(const Inspector& fs,const Record& file,bool document) {
 // Preserve streams within the same edit as a direct document replacement.
 // Writer::retire verifies both target index keys before publication.
 inline void preserveStreams(const Inspector& fs,Record& item,Record& victim,bool document) {
-    if(std::none_of(victim.attrs.begin(),victim.attrs.end(),named))return;
+    // The target's validated marker dies with that record. touch() determines
+    // whether the replacement qualifies independently, using its final name.
+    const auto stamp=finderStamp(fs,victim);
+    if(std::none_of(victim.attrs.begin(),victim.attrs.end(),[stamp](const auto& a){
+        return named(a) && &a!=stamp;
+    }))return;
     check(plain(item) && plain(victim) && item.links()==1 &&
           securityDescriptor(fs,item)==securityDescriptor(fs,victim),
           ENOTSUP,"cannot preserve Windows named streams during replacement");

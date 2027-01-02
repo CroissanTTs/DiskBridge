@@ -10,6 +10,9 @@ Bytes securityDescriptor(const Inspector&,const Record&);
 Bytes inheritBasicRights(View sd,bool isDir);
 U64 fileTimeNow();
 inline constexpr auto macStream=u"DiskBridge.Mac.v1";
+inline constexpr auto finderStream=u"DiskBridge.Finder.v1";
+// A resident record-local marker. It must never follow an atomic replacement.
+const Attribute* finderStamp(const Inspector&,const Record&);
 using Properties=std::map<std::string,Bytes>;
 Properties xattrs(const Inspector&,const Record&);
 struct FileChanges {
@@ -33,7 +36,7 @@ class Writer {
     struct {U64 ref=0,offset=0,run=0;} writeStream;
     bool live=false;
     bool closed=false;
-    void retire(Record&);
+    void retire(Record&,Record* replacement=nullptr,bool document=false);
     void changeFlag(bool dirty);
     void edit(const std::function<void()>& action);
     bool coalesce(Record&);

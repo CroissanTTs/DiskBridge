@@ -10,6 +10,10 @@ bool finderStore(std::u16string_view name) {
     return name==storeName || name==storeSidecar;
 }
 
+U64 big32(View bytes,unsigned at) {
+    return U64(bytes[at])<<24 | U64(bytes[at+1])<<16 | U64(bytes[at+2])<<8 | bytes[at+3];
+}
+
 // AppleDouble v2 (RFC 1740, appendices A and B). Only inspect the header and
 // standard entry descriptors. A dot-underscore name or file size alone tells
 // us nothing about whether the file holds Mac metadata.
@@ -24,10 +28,7 @@ bool appleDouble(const Inspector& fs,const Attribute& data,View prefix) {
         fs.range(data,0,Out(buf).first(wanted));
         prefix=View(buf).first(wanted);
     }
-    auto be32=[&](unsigned at)->U64{
-        return U64(prefix[at])<<24 | U64(prefix[at+1])<<16 |
-               U64(prefix[at+2])<<8 | prefix[at+3];
-    };
+    auto be32=[&](unsigned at){return big32(prefix,at);};
     if(be32(0)!=0x00051607 || be32(4)!=0x00020000)return false;
     const unsigned count=unsigned(prefix[24])*256+prefix[25];
     const unsigned start=header+count*descriptor;
@@ -49,17 +50,93 @@ bool appleDouble(const Inspector& fs,const Attribute& data,View prefix) {
     return metadata;
 }
 
+// The Finder store starts with a Bud1 header and two copies of its allocator
+// offset, relative to byte 4. A reserved name alone only earns legacy HIDDEN.
+bool budStore(const Inspector& fs,const Attribute& data,View prefix) {
+    std::array<std::uint8_t,20> header;
+    if(data.size()<header.size() || (data.external && data.valid<data.size()))return false;
+    if(prefix.size()<header.size()){
+        fs.range(data,0,header);
+        prefix=header;
+    }
+    const auto off=big32(prefix,8),length=big32(prefix,12);
+    return big32(prefix,0)==1 && has(prefix,4,"Bud1") && off==big32(prefix,16) &&
+           off>=32 && length && within(data.size()-4,off,length);
+}
+
+enum class FinderFile { other, reserved, metadata };
 // Use the long name after any rename. Never interpret a DOS alias as metadata.
-bool finderMetadata(const Inspector& fs,const Record& file,View prefix) {
+FinderFile finderFile(const Inspector& fs,const Record& file,View prefix={}) {
     for(const auto& a:file.attrs)if(a.type==filename && read8(a.value,65)!=2){
         const auto n=read8(a.value,64);
-        if(n<3 || read16(a.value,66)!=u'.')return false;
-        if((n==storeName.size() || n==storeSidecar.size()) &&
-           finderStore(readName(a.value,66,n)))return true;
-        return read16(a.value,68)==u'_' && appleDouble(fs,file.need(dataType),prefix);
+        if(n<3 || read16(a.value,66)!=u'.')break;
+        if(n==storeName.size() && readName(a.value,66,n)==storeName)
+            return budStore(fs,file.need(dataType),prefix)?FinderFile::metadata:FinderFile::reserved;
+        if(read16(a.value,68)!=u'_')break;
+        if(appleDouble(fs,file.need(dataType),prefix))return FinderFile::metadata;
+        if(n==storeSidecar.size() && readName(a.value,66,n)==storeSidecar)return FinderFile::reserved;
+        break;
     }
+    return FinderFile::other;
+}
+
+// Do not promote a file with a foreign stream, including a case-only collision.
+bool hasOtherStream(const Record& r,const Attribute* except=nullptr) {
+    for(const auto& a:r.attrs)if(a.type==dataType && &a!=except && !a.name.empty() &&
+                                a.name!=macStream)return true;
     return false;
 }
+
+// The caller has already checked the original record in regular(). A content
+// change, truncation or rename may have made this an ordinary file again.
+unsigned finderFlags(const Inspector& fs,Record& file,unsigned flags,View prefix) {
+    auto kind=finderFile(fs,file,prefix);
+    if(flags&4u){
+        const auto& stamp=file.need(dataType,finderStream);
+        if(kind==FinderFile::metadata){
+            // A longer name or a transferred stream can consume the last
+            // space in this record. Never evict user metadata for a marker.
+            if(!hasOtherStream(file,&stamp)){
+                try{(void)file.wire(fs.g);return flags;}
+                catch(const Fault& f){if(f.number!=ENOSPC)throw;}
+            }
+            file.erase(dataType,finderStream);
+            return flags&~4u;
+        }
+        flags=(flags&~6u)|read8(stamp.value,5);
+        file.erase(dataType,finderStream);
+    }
+    if(kind==FinderFile::other)return flags;
+#ifndef DISKBRIDGE_METADATA_LAB
+    // The packing-only lab uses its original four-attribute fixture. Production
+    // keeps real metadata files, with a small resident marker or HIDDEN only.
+    if(kind==FinderFile::metadata && !hasOtherStream(file)){
+        Bytes stamp(24);
+        copyText(stamp,0,"DBFM");stamp[4]=1;stamp[5]=flags&2u;
+        put64(stamp,8,fs.g.serial);put64(stamp,16,file.reference());
+        auto trial=file;
+        try{
+            trial.insert(newResident(dataType,finderStream,std::move(stamp)));
+            (void)trial.wire(fs.g);
+            file=std::move(trial);
+            return flags|6u;
+        }catch(const Fault& f){if(f.number!=ENOSPC)throw;}
+    }
+#endif
+    return flags|2u;
+}
+}
+
+const Attribute* finderStamp(const Inspector& fs,const Record& file) {
+    if(file.directory() || (read32(file.need(si).value,32)&6u)!=6u)return nullptr;
+    auto stamp=file.find(dataType,finderStream);
+    if(!stamp || stamp->external || stamp->flags || stamp->residentFlags || stamp->lowest ||
+       stamp->value.size()!=24 || hasOtherStream(file,stamp))return nullptr;
+    const auto& b=stamp->value;
+    if(!has(b,0,"DBFM") || b[4]!=1 || (b[5]&~2u) || read16(b,6) ||
+       read64(b,8)!=fs.g.serial || read64(b,16)!=file.reference())return nullptr;
+    for(const auto& a:file.attrs)if(a.type==filename && (read32(a.value,56)&6u)!=6u)return nullptr;
+    return stamp;
 }
 
 Writer::Writer(Media& disk,Witness& log):journal(log),tx(disk,log),view(tx),pool(tx,view,audit(view,log.ownsDirty())),
@@ -338,7 +415,9 @@ void Writer::regular(const Record& r) {
     if(r.links()!=1)verifyPair(r);
     else check(std::count_if(r.attrs.begin(),r.attrs.end(),[](const auto& a){return a.type==filename;})==1 &&
                read8(r.need(filename).value,65)!=2,ENOTSUP,"ambiguous file links");
-    check(!(read32(r.need(si).value,32)&0x4e05u),EACCES,"protected file");
+    const auto flags=read32(r.need(si).value,32);
+    check(!(flags&0x4e01u) && (!(flags&4u) ||
+          (finderStamp(view,r) && finderFile(view,r)==FinderFile::metadata)),EACCES,"protected file");
 }
 void Writer::directory(const Record& r) const {
     check(r.directory(),ENOTDIR,"directory required");
@@ -360,8 +439,7 @@ void Writer::addSecurity(Record& child,const Record& parent) {
 }
 
 void Writer::touch(Record& item,Touch reason,View writtenPrefix) {
-    auto& standard=item.need(si);
-    auto info=standard.value;
+    auto info=item.need(si).value;
     auto now=fileTimeNow();
     put64(info,16,now);
     if(reason==Touch::content)put64(info,8,now);
@@ -370,9 +448,9 @@ void Writer::touch(Record& item,Touch reason,View writtenPrefix) {
     if(!item.directory() && reason!=Touch::xattr){
         unsigned flags=read32(info,32);
         if(reason==Touch::content)flags|=32u;
-        if(!(flags&2u) && finderMetadata(view,item,writtenPrefix))flags|=2u;
-        put32(info,32,flags);
+        put32(info,32,finderFlags(view,item,flags,writtenPrefix));
     }
+    auto& standard=item.need(si); // finderFlags may have inserted or removed a stream.
     standard.setValue(std::move(info));
     if(!item.directory())for(auto& attr:item.attrs)if(attr.type==filename){
         auto key=attr.value;

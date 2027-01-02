@@ -27,7 +27,7 @@ def metadata(source, destination, flag):
         raise OSError(error, os.strerror(error))
 
 
-def portable_fixture(root, disk):
+def portable_fixture(root, disk, *, system=True):
     """A native AppleDouble with a non-Finder attribute must keep its original name."""
     source = root / "template"
     source.write_bytes(b"example")
@@ -38,7 +38,7 @@ def portable_fixture(root, disk):
     assert packed[:8] == bytes.fromhex("0005160700020000")
     with connection(root) as c:
         pair(c, c.root, "portable.txt", packed, source.read_bytes())
-    check_file(disk, "/._portable.txt", packed, True)
+    check_file(disk, "/._portable.txt", packed, True, system=system)
     check_file(disk, "/portable.txt", source.read_bytes(), False)
     # A staged copy may carry its own copy of the Windows download stream.
     # A second, unrelated document can carry identical Mac metadata as well.
@@ -57,7 +57,7 @@ def portable_fixture(root, disk):
     with connection(root) as c:
         move(c, c.root, "draft.txt", c.root, "portable.txt")
         move(c, c.root, "._draft.txt", c.root, "._portable.txt")
-    check_file(disk, "/._portable.txt", data, True)
+    check_file(disk, "/._portable.txt", data, True, system=system)
     check_file(disk, "/portable.txt", revision, False)
     assert run(tools / "ntfscat", "-n", zone, disk, "/portable.txt") == marker
     with connection(root) as c:
@@ -67,8 +67,8 @@ def portable_fixture(root, disk):
         pair(c, c.root, "portable.txt", data, b"unrelated")
     assert run(tools / "ntfscat", "-n", zone, disk, "/kept.txt") == marker
     assert zone.encode() not in run(tools / "ntfsinfo", "-F", "/portable.txt", disk)
-    check_file(disk, "/._portable.txt", data, True)
-    check_file(disk, "/._kept.txt", data, True)
+    check_file(disk, "/._portable.txt", data, True, system=system)
+    check_file(disk, "/._kept.txt", data, True, system=system)
     recovered = root / "recovered.txt"
     recovered.write_bytes(body(disk, "kept.txt"))
     saved.write_bytes(body(disk, "._kept.txt"))
@@ -133,7 +133,7 @@ if __name__ == "__main__":
     root = prep()
     try:
         disk = sample(root)
-        portable_fixture(root, disk)
+        portable_fixture(root, disk, system=False)  # Experimental packing engine.
         edit_and_reopen(root, disk, Path(sys.argv[2]))
     finally:
         remove_fixture(root)
