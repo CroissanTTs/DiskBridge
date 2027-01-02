@@ -160,6 +160,11 @@ public:
         std::array<wchar_t, MAX_PATH + 1> windows{};
         const auto len = GetSystemWindowsDirectoryW(windows.data(), static_cast<UINT>(windows.size()));
         if (!len || len >= windows.size()) throw Error("Cannot identify system volume");
+        // Reject non-USB targets before requesting any read access, even when
+        // the CLI was given a physical number directly. Check again after open.
+        Handle probe;
+        probe.open(disk_path(number), 0, shared);
+        check_usb(probe, number);
         reject_same_disk(windows.data(), number);
         file.open(disk_path(number), GENERIC_READ, shared);
         check_usb(file, number);

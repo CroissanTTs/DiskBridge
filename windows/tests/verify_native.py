@@ -51,7 +51,12 @@ def run(cli, fixture):
         listing = execute("list", source, "/Bridge", "--volume", "0")
         check(any(i["name"] == "Empty.txt" and i["bytes"] == 0 for i in listing), "Empty file not found")
         check(any(i["name"] == "项目 notes 📷" and i["type"] == "directory" for i in listing), "Unicode mismatch")
-        check(len(execute("list", source, "/Bridge/Branch")) == 750, "Split directory incomplete")
+        check(len(execute("list", source, "/Bridge/Branch")) == (8192 if expected.get("wide") else 750),
+              "Split directory incomplete")
+        if expected.get("wide"):
+            root = execute("list", source, "/")
+            check(any(e["name"] == "Wide.bin" and e["bytes"] == 64 << 30 and e["type"] == "file" for e in root),
+                  "Incorrect wide-file size or sparse map")
         execute("list", source, "/Bridge", "--volume", "1", fail=True)
         execute("list", source, "/../Bridge", fail=True)
         result = execute("export", source, "/Bridge", dest)

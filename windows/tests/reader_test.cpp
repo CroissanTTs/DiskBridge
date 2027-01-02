@@ -134,6 +134,67 @@ void parse(Memory& input) {
     reader.check();
 }
 
+std::uint32_t crc(Bytes data) {
+    auto state = UINT32_C(0xffffffff);
+    for (const auto byte : data) {
+        unsigned x = (state ^ std::to_integer<unsigned>(byte)) & 255;
+        for (int i = 0; i < 8; ++i) x = (x & 1) ? (x >> 1) ^ 0xedb88320U : x >> 1;
+        state = (state >> 8) ^ x;
+    }
+    return ~state;
+}
+
+void dual_partition(unsigned sector) {
+    Memory sample;
+    auto& bytes = sample.data;
+    auto first = bytes;
+    str(sample.block(5), 704, "Second disk");
+    seal(sample.block(5));
+    const auto second = bytes;
+    constexpr std::size_t table_size = 128 * 128;
+    const auto start = 2 * sector + table_size;
+    const auto last = (start + 2 * first.size() + table_size) / sector;
+    bytes.assign((last + 1) * sector, std::byte{});
+    auto disk = Field(bytes);
+    std::copy(first.begin(), first.end(), disk.data() + start);
+    std::copy(second.begin(), second.end(), disk.data() + start + first.size());
+    auto table = disk.subspan(2 * sector, table_size);
+    for (unsigned j = 0; j < 2; ++j) {
+        auto item = table.subspan(j * 128, 128);
+        set(item, 0, 0x11aa00007c3457efULL); set(item, 8, 0xacec4365300011aaULL);
+        set(item, 16, j + 1);
+        set(item, 32, (start + first.size() * j) / sector);
+        set(item, 40, (start + first.size() * (j + 1)) / sector - 1);
+    }
+    const auto sync = [&] {
+        std::copy(table.begin(), table.end(), disk.data() + last * sector - table_size);
+        for (const auto index : {std::size_t{1}, last}) {
+            auto h = disk.subspan(index * sector, 92);
+            str(h, 0, "EFI PART"); set(h, 8, 0x10000, 4); set(h, 12, 92, 4);
+            set(h, 16, 0, 4); set(h, 24, index); set(h, 32, index == 1 ? last : 1);
+            set(h, 40, start / sector); set(h, 48, last - table_size / sector - 1);
+            set(h, 56, 1); set(h, 72, index == 1 ? 2 : last - table_size / sector);
+            set(h, 80, 128, 4); set(h, 84, 128, 4); set(h, 88, crc(table), 4);
+            set(h, 16, crc(h), 4);
+        }
+    };
+    sync();
+    const auto found = volumes(sample);
+    expect(found.size() == 2 && found[0].name == "Disk Bridge" && found[1].name == "Second disk",
+           "Did not enumerate the two partitions");
+    Reader view(sample, found[1]);
+    expect(view.find("/a.txt").size == 5, "Wrong selected partition");
+    disk[last * sector + 16] ^= std::byte{1};
+    refuse([&] { view.check(); }, "Changed backup GPT accepted");
+    sync();
+    disk[2 * sector] ^= std::byte{1};
+    refuse([&] { volumes(sample); }, "Bad primary GPT accepted");
+    disk[2 * sector] ^= std::byte{1};
+    set(table, 128 + 32, start / sector);
+    sync();
+    refuse([&] { volumes(sample); }, "Partition overlap accepted");
+}
+
 void faults() {
     for (unsigned i = 0; i < 9; ++i) {
         Memory m;
@@ -255,11 +316,41 @@ void output() {
     // Only the unique test directory created above is disposable.
     fs::remove_all(folder);
 }
+void native_wide(const fs::path& path) {
+    auto image = open_image(path);
+    Reader reader(*image, volumes(*image).at(0));
+    auto file = reader.find("/Wide.bin");
+    const U64 end = U64{64} << 30;
+    expect(file.size == end && file.kind == Kind::file, "Native sparse length mismatch");
+    auto sample = [&](U64 at, U64 n) {
+        std::string data;
+        reader.range(file.id, at, n, [&](Bytes bytes) {
+            data.append(reinterpret_cast<const char*>(bytes.data()), bytes.size());
+        });
+        return data;
+    };
+    expect(sample(0, 4) == "head" && sample(end - 4, 4) == "tail", "Native sparse boundaries");
+    expect(sample((U64{4} << 30) - 32, 64) == std::string(64, '\0'), "Native sparse middle");
+    expect(sample(end - 8192, 8192) == std::string(8188, '\0') + "tail", "Native sparse transition");
+    reader.check();
+    std::cout << "PASS native APFS sparse head, 4 GiB boundary, hole and final bytes at 64 GiB\n";
+}
 } // namespace
 
-int main() try {
+#ifdef _WIN32
+int wmain(int argc, wchar_t** argv) try {
+#else
+int main(int argc, char** argv) try {
+#endif
+    if (argc == 3 && utf8(argv[1]) == "--wide") {
+        native_wide(argv[2]);
+        return 0;
+    }
+    expect(argc == 1, "Usage: apfs_test [--wide native.img]");
     Memory m;
     parse(m);
+    dual_partition(512);
+    dual_partition(4096);
     faults();
     large_offsets();
     names();

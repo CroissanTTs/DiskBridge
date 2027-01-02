@@ -114,7 +114,6 @@ struct Browser {
     // List view callbacks only use stable UI data, never the worker's Session.
     struct Row { std::wstring name, type, size; };
     std::vector<Row> rows;
-    std::vector<std::wstring> labels;
 
     ~Browser() {
         stopped = true;
@@ -223,15 +222,15 @@ struct Browser {
     void display() {
         ListView_SetItemCountEx(list, 0, 0);
         rows.clear();
-        labels.clear();
         SendMessageW(choice, CB_RESETCONTENT, 0, 0);
         std::wstring message;
         if (current) {
+            std::size_t index = 0;
             for (const auto& v : current->volumes) {
                 std::wstring name = wide(v.name);
                 if (!v.available()) name += L"  (" + wide(v.unavailable) + L")";
-                labels.push_back(std::to_wstring(labels.size() + 1) + L"   " + name);
-                SendMessageW(choice, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(labels.back().c_str()));
+                name = std::to_wstring(++index) + L"   " + name;
+                SendMessageW(choice, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(name.c_str()));
             }
             SendMessageW(choice, CB_SETCURSEL, current->index, 0);
             for (const auto& item : current->entries) {

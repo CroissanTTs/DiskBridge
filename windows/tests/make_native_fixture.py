@@ -20,7 +20,7 @@ def digest(path):
     return h.hexdigest()
 
 
-def populate(mount, media):
+def populate(mount, media, count):
     base = mount / "Bridge"
     base.mkdir()
     (base / "Empty").mkdir()
@@ -45,7 +45,7 @@ def populate(mount, media):
         out.write(b"tail")
     tree = base / "Branch"
     tree.mkdir()
-    for i in range(750):
+    for i in range(count):
         (tree / f"item-{i:04d}").write_bytes(f"value {i}\n".encode())
     # Deliberately hostile names live outside the transferable folder.
     rejected = mount / "Unsupported"
@@ -73,7 +73,7 @@ def run(*args):
     return subprocess.check_output(["/usr/bin/hdiutil", *map(str, args)], stdin=subprocess.DEVNULL)
 
 
-def create(folder, media=False, sensitive=False):
+def create(folder, media=False, sensitive=False, stress=False):
     if sys.platform != "darwin" or os.getuid() == 0:
         raise SystemExit("Use an ordinary macOS account")
     folder = Path(folder).resolve()
@@ -92,7 +92,18 @@ def create(folder, media=False, sensitive=False):
             or not any(Path(e.get("mount-point", "/")).resolve() == mount for e in info["system-entities"])):
         raise RuntimeError("unexpected mount, inspect the image before continuing")
     try:
-        expected = populate(mount, media)
+        expected = populate(mount, media, 8192 if stress else 750)
+        if stress:
+            # The logical length is large. The APFS fixture never contains
+            # 64 GiB of physical data and is not a performance benchmark.
+            tail = mount / "Wide.bin"
+            with tail.open("xb") as stream:
+                stream.write(b"head")
+                stream.seek((64 << 30) - 4)
+                stream.write(b"tail")
+            if tail.stat().st_blocks * 512 > 1024**2:
+                raise RuntimeError("Unexpected allocation for sparse fixture")
+            expected["wide"] = True
         if sensitive:
             pair = mount / "Collision"
             pair.mkdir()
@@ -129,5 +140,6 @@ if __name__ == "__main__":
     parser.add_argument("folder", type=Path)
     parser.add_argument("--media", action="store_true", help="Include the 52 generated examples")
     parser.add_argument("--case-sensitive", action="store_true")
+    parser.add_argument("--stress", action="store_true", help="Larger trees and a sparse 64 GiB file")
     args = parser.parse_args()
-    create(args.folder, args.media, args.case_sensitive)
+    create(args.folder, args.media, args.case_sensitive, args.stress)
