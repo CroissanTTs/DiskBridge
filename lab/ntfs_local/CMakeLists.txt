@@ -18,7 +18,13 @@ if(BUILD_TESTING)
   get_target_property(engine_sources bridgefs SOURCES)
   get_target_property(engine_dir bridgefs SOURCE_DIR)
   list(TRANSFORM engine_sources PREPEND "${engine_dir}/" REGEX "^[^/]")
-  find_package(ZLIB 1.2.9 REQUIRED)
+  # Optional packing experiment only. Resolve the system SDK stub explicitly,
+  # never an alternate library installed by a package manager.
+  execute_process(COMMAND /usr/bin/xcrun --sdk macosx --show-sdk-path
+    OUTPUT_VARIABLE lab_sdk OUTPUT_STRIP_TRAILING_WHITESPACE COMMAND_ERROR_IS_FATAL ANY)
+  if(NOT EXISTS "${lab_sdk}/usr/lib/libz.tbd")
+    message(FATAL_ERROR "The macOS SDK system compression stub is required for the metadata lab")
+  endif()
   add_library(bridgefs_metadata STATIC ${engine_sources} appledouble.cpp)
   target_include_directories(bridgefs_metadata PUBLIC $<TARGET_PROPERTY:bridgefs,INCLUDE_DIRECTORIES>
                              PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
@@ -27,7 +33,7 @@ if(BUILD_TESTING)
   target_compile_definitions(bridgefs_metadata PUBLIC DISKBRIDGE_METADATA_LAB
                              $<TARGET_PROPERTY:bridgefs,INTERFACE_COMPILE_DEFINITIONS>
                              PRIVATE $<TARGET_PROPERTY:bridgefs,COMPILE_DEFINITIONS>)
-  target_link_libraries(bridgefs_metadata PRIVATE ZLIB::ZLIB)
+  target_link_libraries(bridgefs_metadata PRIVATE "${lab_sdk}/usr/lib/libz.tbd")
   add_executable(ntfs_metadata_service private.cpp)
   target_link_libraries(ntfs_metadata_service PRIVATE bridgefs_metadata)
   target_compile_options(ntfs_metadata_service PRIVATE -Wall -Wextra -Wpedantic -Werror)
